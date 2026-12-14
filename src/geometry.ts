@@ -73,7 +73,39 @@ export function subtract(intervals: Interval[], holes: Interval[]): Interval[] {
   return result
 }
 
-export type Wall = { from: Point; to: Point; glass: boolean }
+export function intersect(first: Interval[], second: Interval[]): Interval[] {
+  const result: Interval[] = []
+  for (const [a, b] of union(first)) {
+    for (const [c, d] of union(second)) {
+      const from = Math.max(a, c)
+      const to = Math.min(b, d)
+      if (to > from) result.push([from, to])
+    }
+  }
+  return result
+}
+
+// windows: spans along the wall (in map units, same axis as the wall) that are windows.
+export type Wall = { from: Point; to: Point; glass: boolean; windows: Interval[] }
+
+// The attic next to the upstairs rooms (upstairs map units). Its wall gets no windows.
+export const ATTIC = { x1: 20, y1: 170, x2: 310, y2: 440 }
+
+const WINDOW_WIDTH = 60 // map units, 1.2 m
+const WINDOW_MIN_WALL = 80 // shorter pieces of outer wall get no window
+
+// Evenly spaced windows along a piece of outer wall, kept clear of its ends.
+export function windowsAlong([a, b]: Interval): Interval[] {
+  const length = b - a
+  if (length < WINDOW_MIN_WALL) return []
+  const count = Math.max(1, Math.floor(length / 170))
+  const slot = length / count
+  const width = Math.min(WINDOW_WIDTH, slot - 30)
+  return Array.from({ length: count }, (_, index): Interval => {
+    const middle = a + slot * (index + 0.5)
+    return [middle - width / 2, middle + width / 2]
+  })
+}
 
 type Line = { axis: 'h' | 'v'; at: number }
 
@@ -91,12 +123,18 @@ function edges(room: Room): { line: Line; span: Interval }[] {
 // and walls that only belong to an outside room (the conservatory) are glass.
 export function wallsOn(floor: Floor): Wall[] {
   const rooms = (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape)
-  const lines = new Map<string, { line: Line; solid: Interval[]; glass: Interval[] }>()
+  const lines = new Map<string, { line: Line; solid: Interval[]; glass: Interval[]; interior: Interval[] }>()
   for (const room of rooms) {
     for (const { line, span } of edges(room)) {
       const key = `${line.axis}:${line.at}`
-      const entry = lines.get(key) ?? { line, solid: [], glass: [] }
-      ;(room.outside ? entry.glass : entry.solid).push(span)
+      const entry = lines.get(key) ?? { line, solid: [], glass: [], interior: [] }
+      if (!room.outside) {
+        // Where two indoor rooms share this line, the wall is an inner wall.
+        entry.interior.push(...intersect(entry.solid, [span]))
+        entry.solid.push(span)
+      } else {
+        entry.glass.push(span)
+      }
       lines.set(key, entry)
     }
   }
@@ -111,17 +149,23 @@ export function wallsOn(floor: Floor): Wall[] {
       .map((door): Interval => (line.axis === 'h' ? [door.from.x, door.to.x] : [door.from.y, door.to.y]))
 
   const walls: Wall[] = []
-  for (const { line, solid, glass } of lines.values()) {
+  for (const { line, solid, glass, interior } of lines.values()) {
     const doors = doorsOn(line)
     const solidParts = subtract(union(solid), doors)
     const glassParts = subtract(subtract(union(glass), union(solid)), doors)
+    let outer = subtract(union(solid), interior)
+    if (floor === 1 && line.axis === 'v' && line.at === ATTIC.x2) outer = subtract(outer, [[ATTIC.y1, ATTIC.y2]])
     const add = (parts: Interval[], isGlass: boolean) => {
       for (const [a, b] of parts) {
         if (b - a < 1) continue
+        // Spread windows room by room, so each room on a long outer wall gets its own.
+        const windows = isGlass
+          ? []
+          : solid.flatMap((span) => intersect(intersect(outer, [span]), [[a, b]]).flatMap(windowsAlong))
         walls.push(
           line.axis === 'h'
-            ? { from: { x: a, y: line.at }, to: { x: b, y: line.at }, glass: isGlass }
-            : { from: { x: line.at, y: a }, to: { x: line.at, y: b }, glass: isGlass },
+            ? { from: { x: a, y: line.at }, to: { x: b, y: line.at }, glass: isGlass, windows }
+            : { from: { x: line.at, y: a }, to: { x: line.at, y: b }, glass: isGlass, windows },
         )
       }
     }

@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import type { RoomId } from '../house'
 import type { Player, PlayerInfo } from '../players'
 import { load, save } from '../storage'
+import { hasWebGL } from '../webgl'
 import { HouseMap } from './HouseMap'
 
 // Loaded only when someone switches to 3D, so the 2D map stays quick to open.
@@ -17,15 +18,6 @@ type Props = {
   onEnter: (room: RoomId) => void
   paused: boolean
   onFind: (itemId: string) => void
-}
-
-function hasWebGL() {
-  try {
-    const canvas = document.createElement('canvas')
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'))
-  } catch {
-    return false
-  }
 }
 
 export function HouseView(props: Props) {
