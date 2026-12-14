@@ -24,6 +24,13 @@ describe('route', () => {
     expect(points.filter((point) => point.floor === 1).length).toBeGreaterThanOrEqual(3)
   })
 
+  it('climbs the stairs from the living-room end', () => {
+    const ground = route('playroom', 'bedroom').filter((point) => point.floor === 0)
+    const [bottom, top] = ground.slice(-2)
+    expect(bottom.x).toBeLessThan(top.x)
+    expect(Math.abs(ground[ground.length - 1].x - ROOMS.living.spot.x)).toBeGreaterThan(Math.abs(bottom.x - ROOMS.living.spot.x))
+  })
+
   it('goes out of the front door to reach the garage', () => {
     const points = route('office', 'garage')
     const frontDoor = DOORS.find((door) => door.label === 'Hoveddør')!

@@ -79,11 +79,26 @@ function nudge(from: Point, dx: number, dy: number, floor: Floor): Point | null 
   return null
 }
 
-// Walking onto the top of the stairs takes the player to the other floor.
-export const STAIRS_UP: Rect = { x1: 340, y1: 304, x2: 378, y2: 340 }
-export const STAIRS_DOWN: Rect = { x1: 316, y1: 286, x2: 360, y2: 324 }
-export const ARRIVE_UPSTAIRS: Point = { x: 450, y: 305 }
-export const ARRIVE_DOWNSTAIRS: Point = { x: 420, y: 358 }
+// The stairs on the ground floor. The bottom step is at the west end, next to the living room,
+// and they climb east. Upstairs, the opening in the landing floor sits above the top half.
+export const STAIRS_BOX: Rect = { x1: 340, y1: 304, x2: 480, y2: 340 }
+export const STAIR_STEPS = 10
+const STEP_RISE = 0.12 // metres
+
+// The height of the step under a ground-floor point, or 0 off the stairs.
+export function stairHeight(point: Point): number {
+  if (!inRect(point, STAIRS_BOX)) return 0
+  const width = (STAIRS_BOX.x2 - STAIRS_BOX.x1) / STAIR_STEPS
+  const index = Math.min(STAIR_STEPS - 1, Math.floor((point.x - STAIRS_BOX.x1) / width))
+  return 0.08 + (index + 1) * STEP_RISE
+}
+
+// Walking east off the top step takes the player upstairs; walking west into the opening upstairs
+// takes them back down onto the top step.
+export const STAIRS_UP: Rect = { x1: 452, y1: 306, x2: 482, y2: 338 }
+export const STAIRS_DOWN: Rect = { x1: 404, y1: 288, x2: 432, y2: 322 }
+export const ARRIVE_UPSTAIRS: Point = { x: 452, y: 305 }
+export const ARRIVE_DOWNSTAIRS: Point = { x: 440, y: 322 }
 
 export function inRect(point: Point, rect: Rect) {
   return point.x >= rect.x1 && point.x <= rect.x2 && point.y >= rect.y1 && point.y <= rect.y2

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, blocked, slide, STAIRS_DOWN, STAIRS_UP, inRect } from './collision'
+import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, blocked, slide, stairHeight, STAIRS_DOWN, STAIRS_UP, inRect } from './collision'
 import { ITEMS } from './furniture'
 import { inside, pathPoints, roomAt } from './geometry'
 import { DOORS, ROOMS, route } from './house'
@@ -47,6 +47,14 @@ describe('collision', () => {
     let point = { x: 520, y: 385 }
     for (let i = 0; i < 40; i++) point = slide(point, -3, 0, 0)
     expect(point.x).toBeLessThan(485)
+  })
+
+  it('climbs from the living-room end to the east end', () => {
+    const bottom = stairHeight({ x: 345, y: 322 })
+    const top = stairHeight({ x: 475, y: 322 })
+    expect(bottom).toBeGreaterThan(0)
+    expect(top).toBeGreaterThan(bottom)
+    expect(stairHeight({ x: 320, y: 322 })).toBe(0)
   })
 
   it('arrives next to the stairs, not on them', () => {
