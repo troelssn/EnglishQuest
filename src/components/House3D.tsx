@@ -504,7 +504,7 @@ function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, o
       {walls.map((wall, index) => (
         <WallPiece key={index} wall={wall} floor={floor} height={labels ? WALL_HEIGHT : ROOM_HEIGHT} />
       ))}
-      {doors.map((door, index) => {
+      {doors.filter((door) => !door.open).map((door, index) => {
         const [x1, z1] = toWorld(door.from, floor)
         const [x2, z2] = toWorld(door.to, floor)
         const horizontal = door.from.y === door.to.y
@@ -515,7 +515,7 @@ function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, o
           </mesh>
         )
       })}
-      {doors.map((door, index) => (
+      {doors.filter((door) => !door.open).map((door, index) => (
         <DoorLeaves key={index} door={door} floor={floor} wallHeight={labels ? WALL_HEIGHT : ROOM_HEIGHT} avatar={avatar} avatarFloor={avatarFloor} />
       ))}
       <Stairs floor={floor} shown={shown} labels={labels} onClick={onStairs} />
@@ -799,7 +799,7 @@ function WallPiece({ wall, floor, height }: { wall: Wall; floor: Floor; height: 
 
 type WindowPaneProps = { x: number; z: number; horizontal: boolean; width: number; bottom: number; top: number }
 
-// Glass with a white frame and a cross in the middle.
+// One big pane of glass in a white frame.
 function WindowPane({ x, z, horizontal, width, bottom, top }: WindowPaneProps) {
   const height = top - bottom
   const middle = (top + bottom) / 2
@@ -817,13 +817,13 @@ function WindowPane({ x, z, horizontal, width, bottom, top }: WindowPaneProps) {
         <boxGeometry args={horizontal ? [width, height, 0.02] : [0.02, height, width]} />
         <meshStandardMaterial color="#cfeaff" transparent opacity={0.35} />
       </mesh>
-      {[bottom + bar / 2, top - bar / 2, middle].map((y, index) => (
+      {[bottom + bar / 2, top - bar / 2].map((y, index) => (
         <mesh key={`h${index}`} position={[x, y, z]}>
           <boxGeometry args={along(width, bar)} />
           {frame}
         </mesh>
       ))}
-      {[-width / 2 + bar / 2, width / 2 - bar / 2, 0].map((d, index) => {
+      {[-width / 2 + bar / 2, width / 2 - bar / 2].map((d, index) => {
         const [px, pz] = offset(d)
         return (
           <mesh key={`v${index}`} position={[px, middle, pz]}>
@@ -857,7 +857,7 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
   // Swing into the indoor room (or into room b when both are indoors).
   const inside = ROOMS[door.b].outside ? ROOMS[door.a] : ROOMS[door.b]
   const side = Math.sign((horizontal ? inside.spot.y - at : inside.spot.x - at) || 1)
-  const kind = door.label === 'Garageport' ? 'garage' : door.label === 'dobbeltdør' ? 'double' : 'single'
+  const kind = door.label === 'Garageport' ? 'garage' : 'single'
   const colour = door.label === 'Hoveddør' ? '#2f5d50' : kind === 'garage' ? '#d5d8dc' : '#faf6ee'
 
   const hinges = useRef<(THREE.Group | null)[]>([])
@@ -869,11 +869,9 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
     const near = avatarFloor.current === floor && Math.hypot(here.x - mx, here.z - mz) < OPEN_DISTANCE + length / 2
     open.current += ((near ? 1 : 0) - open.current) * Math.min(1, delta * 6)
     const angle = open.current * 1.45
-    hinges.current.forEach((hinge, index) => {
+    hinges.current.forEach((hinge) => {
       if (!hinge) return
-      // A leaf from the low end and, for double doors, a mirrored one from the high end.
-      const mirror = index === 1 ? -1 : 1
-      hinge.rotation.y = (horizontal ? -side : side) * angle * mirror
+      hinge.rotation.y = (horizontal ? -side : side) * angle
     })
     if (panel.current) {
       const shown = 1 - open.current * 0.92
@@ -882,15 +880,15 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
     }
   })
 
-  const leaf = (leafLength: number, direction: 1 | -1) => (
+  const leaf = (leafLength: number) => (
     <>
-      <mesh position={horizontal ? [(direction * leafLength) / 2, doorTop / 2, 0] : [0, doorTop / 2, (direction * leafLength) / 2]} castShadow>
+      <mesh position={horizontal ? [leafLength / 2, doorTop / 2, 0] : [0, doorTop / 2, leafLength / 2]} castShadow>
         <boxGeometry args={horizontal ? [leafLength - 0.02, doorTop - 0.02, 0.04] : [0.04, doorTop - 0.02, leafLength - 0.02]} />
         <meshStandardMaterial color={colour} />
       </mesh>
       <mesh
         position={
-          horizontal ? [direction * (leafLength - 0.1), doorTop * 0.48, 0.04] : [0.04, doorTop * 0.48, direction * (leafLength - 0.1)]
+          horizontal ? [leafLength - 0.1, doorTop * 0.48, 0.04] : [0.04, doorTop * 0.48, leafLength - 0.1]
         }
       >
         <sphereGeometry args={[0.03, 8, 8]} />
@@ -900,7 +898,6 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
   )
 
   const [ax, az] = point(a)
-  const [bx, bz] = point(b)
   return (
     <group>
       {kind === 'garage' ? (
@@ -911,13 +908,8 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
       ) : (
         <>
           <group ref={(node) => void (hinges.current[0] = node)} position={[ax, 0, az]}>
-            {leaf(kind === 'double' ? length / 2 : length, 1)}
+            {leaf(length)}
           </group>
-          {kind === 'double' && (
-            <group ref={(node) => void (hinges.current[1] = node)} position={[bx, 0, bz]}>
-              {leaf(length / 2, -1)}
-            </group>
-          )}
         </>
       )}
       {wallHeight - doorTop > 0.01 && (

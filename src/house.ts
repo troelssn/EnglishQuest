@@ -124,10 +124,12 @@ export type Door = {
   via?: Waypoint[]
   kind?: 'door' | 'stairs' | 'path'
   label?: string
+  // An opening with no door in it (the wide passage to the conservatory).
+  open?: boolean
 }
 
 export const DOORS: Door[] = [
-  { a: 'living', b: 'conservatory', from: { x: 90, y: 170 }, to: { x: 160, y: 170 }, label: 'dobbeltdør' },
+  { a: 'living', b: 'conservatory', from: { x: 90, y: 170 }, to: { x: 160, y: 170 }, label: 'gennemgang', open: true },
   { a: 'living', b: 'kitchen', from: { x: 190, y: 215 }, to: { x: 190, y: 260 } },
   { a: 'living', b: 'playroom', from: { x: 260, y: 320 }, to: { x: 260, y: 360 } },
   { a: 'kitchen', b: 'playroom', from: { x: 275, y: 300 }, to: { x: 315, y: 300 } },
