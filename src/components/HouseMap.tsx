@@ -30,10 +30,11 @@ export function HouseMap({ player, players, onMove, onEnter }: Props) {
     }
   }, [])
 
-  async function walkTo(target: RoomId) {
+  // open: whether to open the room's exercises on arrival (not after taking the stairs).
+  async function walkTo(target: RoomId, open = true) {
     if (walking) return
     if (target === player.position) {
-      if (ROOMS[target].playable) onEnter(target)
+      if (open && ROOMS[target].playable) onEnter(target)
       return
     }
     setWalking(true)
@@ -58,7 +59,7 @@ export function HouseMap({ player, players, onMove, onEnter }: Props) {
     if (!alive.current) return
     setWalking(false)
     onMove(target)
-    if (ROOMS[target].playable) onEnter(target)
+    if (open && ROOMS[target].playable) onEnter(target)
   }
 
   const floorRooms = roomsOnFloor(viewFloor)
@@ -130,7 +131,7 @@ export function HouseMap({ player, players, onMove, onEnter }: Props) {
           />
         ))}
 
-        <Stairs floor={viewFloor} onClick={() => walkTo(viewFloor === 0 ? 'landing' : 'playroom')} />
+        <Stairs floor={viewFloor} onClick={() => walkTo(viewFloor === 0 ? 'landing' : 'playroom', false)} />
 
         {doorsOnFloor(viewFloor).map((door, index) => (
           <g key={index} className="door">

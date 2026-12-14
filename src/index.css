@@ -724,6 +724,94 @@ button:disabled {
   font-size: 1.05rem;
 }
 
+/* Find it! */
+.hunt-start {
+  background: #fff3c4;
+}
+
+.hunt-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92%, 560px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: #fff;
+  border: 3px solid #ffd54f;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
+  z-index: 7;
+}
+
+.hunt-banner.right {
+  border-color: #2e9d57;
+  background: #ecfbf1;
+}
+
+.hunt-banner.wrong {
+  animation: shake 0.35s;
+}
+
+.hunt-banner.done {
+  justify-content: center;
+  flex-wrap: wrap;
+  animation: pop 0.25s ease-out;
+}
+
+.hunt-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  font-size: 1.15rem;
+}
+
+.hunt-count {
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.hunt-wrong {
+  font-size: 0.9rem;
+  color: #c0392b;
+}
+
+.hunt-hint {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.hunt-stars {
+  font-size: 1.6rem;
+  color: #f5b301;
+}
+
+.hunt-stars .dim {
+  color: #ddd;
+}
+
+.hunt-stop {
+  padding: 4px 10px;
+}
+
+.item-tag.hinted {
+  border-color: #ffd54f;
+  animation: glow 1s ease-in-out infinite alternate;
+}
+
+@keyframes glow {
+  from {
+    box-shadow: 0 0 0 0 rgb(255 213 79 / 0.9);
+    transform: scale(1);
+  }
+  to {
+    box-shadow: 0 0 0 10px rgb(255 213 79 / 0);
+    transform: scale(1.2);
+  }
+}
+
 /* Room panel */
 .overlay {
   position: fixed;
@@ -1261,5 +1349,18 @@ button:disabled {
   *::after {
     animation: none !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(-50%);
+  }
+  25% {
+    transform: translateX(calc(-50% - 6px));
+  }
+  75% {
+    transform: translateX(calc(-50% + 6px));
   }
 }
