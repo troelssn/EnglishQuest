@@ -11,6 +11,7 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
    Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus. **🗺️ 2D-kort** skifter tilbage. I 3D-huset:
    - Man går frit rundt med joysticket nederst til venstre eller med piletasterne/WASD. Man kan ikke gå gennem vægge, og man skifter etage ved at gå op eller ned ad trappen.
    - Man kan også trykke på et rum for at gå derhen.
+   - **👀 Mine øjne** viser huset fra barnets egne øjne, med rigtige vægge og loft. Joysticket eller piletasterne går frem og tilbage og drejer. Træk i billedet for at se dig omkring. **🗺️ Oversigt** skifter tilbage, og spillet husker valget.
    - **▶ Øvelser i …** åbner øvelserne i det rum, man står i.
    - Tingene i rummet har et lille mærke. Tryk på dem for at høre det engelske ord (fx *fridge*, *wardrobe*). Tællet 🔍 viser, hvor mange af de 35 ting man har fundet, og det gemmes som stjernerne.
    - **🔎 Find it!** er en leg med fem runder. Man hører fx "Find the fridge!" og skal gå hen og trykke på den rigtige ting.

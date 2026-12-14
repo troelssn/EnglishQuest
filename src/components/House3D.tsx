@@ -11,6 +11,7 @@ import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint 
 import { roomName } from '../names'
 import { roomStars, type Player, type PlayerInfo } from '../players'
 import { speak } from '../speech'
+import { load, save } from '../storage'
 import { Joystick, type Stick } from './Joystick'
 
 type Props = {
@@ -23,10 +24,18 @@ type Props = {
   onFind: (itemId: string) => void
 }
 
-const WALL_HEIGHT = 1.5
+const WALL_HEIGHT = 1.5 // low, so the overview can look into the rooms
+const ROOM_HEIGHT = 2.4 // real walls and a ceiling in first person
 const WALL_THICKNESS = 0.12
 const WALK_SPEED = 2.4 // metres per second, tap-to-walk
 const FREE_SPEED = 2.2 // metres per second, joystick and keys
+const TURN_SPEED = 2.4 // radians per second, turning in first person
+const EYE_HEIGHT = 1.05 // metres, about a child's eyes
+const CAMERA_KEY = 'englishquest.camera'
+
+// Which way the player faces (heading, radians; 0 looks along +z, south) and, in first person,
+// how far up or down they look (pitch).
+type Look = { heading: number; pitch: number }
 const MAX_ROOM_STARS = 15
 const BODY_COLOURS: Record<string, string> = { sia: '#ec4899', theo: '#2f6fde' }
 
@@ -63,6 +72,21 @@ function isTap(event: ThreeEvent<MouseEvent>) {
 export default function House3D({ player, players, onMove, onEnter, paused, onFind }: Props) {
   const start = ROOMS[player.position]
   const [viewFloor, setViewFloor] = useState<Floor>(start.floor)
+  // "Mine øjne": the camera sits in the player's head instead of looking down on the house.
+  const [firstPerson, setFirstPersonState] = useState<boolean>(() => load<boolean>(CAMERA_KEY, false))
+  const firstPersonRef = useRef(firstPerson)
+  // Start facing north, into the house, the way the overview camera looks.
+  const look = useRef<Look>({ heading: Math.PI, pitch: 0 })
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  function setFirstPerson(on: boolean) {
+    firstPersonRef.current = on
+    setFirstPersonState(on)
+    save(CAMERA_KEY, on)
+    if (on) {
+      look.current.pitch = 0
+      setViewFloor(floorRef.current)
+    }
+  }
   const [avatarFloor, setAvatarFloor] = useState<Floor>(start.floor)
   const [walking, setWalking] = useState(false)
   const [toast, setToast] = useState<Item | null>(null)
@@ -222,11 +246,19 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
             aria-selected={viewFloor === floor}
             className={viewFloor === floor ? 'tab active' : 'tab'}
             onClick={() => setViewFloor(floor)}
-            disabled={walking}
+            disabled={walking || firstPerson}
           >
             {floor === 0 ? '🏠 Stueetage' : '⬆️ 1. sal'}
           </button>
         ))}
+        <button
+          type="button"
+          className={firstPerson ? 'tab camera-toggle active' : 'tab camera-toggle'}
+          aria-pressed={firstPerson}
+          onClick={() => setFirstPerson(!firstPerson)}
+        >
+          {firstPerson ? '🗺️ Oversigt' : '👀 Mine øjne'}
+        </button>
         {!hunt && (
           <button type="button" className="tab hunt-start" onClick={startHunt} disabled={walking}>
             🔎 Find it!
@@ -239,13 +271,34 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
       <p className="muted map-help">
         {walking
           ? 'På vej…'
-          : 'Gå med joysticket eller piletasterne, eller tryk på et rum. Tryk på tingene i rummet for at høre dem på engelsk.'}
+          : firstPerson
+            ? 'Joystick eller piletaster: op for at gå, til siden for at dreje. Træk i billedet for at se dig omkring.'
+            : 'Gå med joysticket eller piletasterne, eller tryk på et rum. Tryk på tingene i rummet for at høre dem på engelsk.'}
       </p>
-      <div className="canvas-wrap">
+      <div
+        className={firstPerson ? 'canvas-wrap first-person' : 'canvas-wrap'}
+        // In first person, dragging turns the player and tilts the view up and down.
+        onPointerDown={(event) => {
+          if (!firstPerson || (event.target as HTMLElement).closest('.joystick, button, .hunt-banner, .item-toast')) return
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+        }}
+        onPointerMove={(event) => {
+          const from = drag.current
+          if (!from || from.id !== event.pointerId) return
+          look.current.heading -= (event.clientX - from.x) * 0.006
+          look.current.pitch = Math.max(-0.7, Math.min(0.5, look.current.pitch - (event.clientY - from.y) * 0.004))
+          drag.current = { ...from, x: event.clientX, y: event.clientY }
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+        onPointerLeave={() => (drag.current = null)}
+      >
         <LabelLayer.Provider value={labelLayer}>
           <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 11, 9], fov: 45 }}>
             <color attach="background" args={['#d7ecff']} />
             <ambientLight intensity={0.75} />
+            {/* Indoor light: under the ceilings of the first-person view the sun cannot reach. */}
+            {firstPerson && <hemisphereLight args={['#ffffff', '#d9c7a8', 1.4]} />}
             <directionalLight
               position={[8, 16, 6]}
               intensity={1.6}
@@ -261,6 +314,7 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
                 key={floor}
                 floor={floor}
                 shown={floor === viewFloor}
+                labels={!firstPerson}
                 player={player}
                 players={players}
                 onRoom={(room) => walkTo(room)}
@@ -272,7 +326,9 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
             <Walker
               colour={BODY_COLOURS[player.id] ?? '#2f6fde'}
               avatar={player.avatar}
-              visible={avatarFloor === viewFloor}
+              visible={avatarFloor === viewFloor && !firstPerson}
+              lookRef={look}
+              firstPerson={firstPersonRef}
               position={avatarPosition}
               floor={floorRef}
               room={player.position}
@@ -283,11 +339,17 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
               onCancel={cancelWalk}
               onRoom={onMove}
             />
-            <CameraRig target={avatarPosition} />
+            <CameraRig target={avatarPosition} firstPerson={firstPerson} lookRef={look} floor={floorRef} />
           </Canvas>
         </LabelLayer.Provider>
         <div ref={labelLayer} className="label-layer" />
         <Joystick stickRef={stick} />
+        {firstPerson && (
+          <div className="fp-room" aria-live="polite">
+            {ROOMS[player.position].emoji} {roomName(ROOMS[player.position], players)}
+            {ROOMS[player.position].en && <em> · {ROOMS[player.position].en}</em>}
+          </div>
+        )}
         {hunt && (
           <HuntBanner
             hunt={hunt}
@@ -401,6 +463,8 @@ type FloorSceneProps = {
   floor: Floor
   // Both floors stay mounted (removing the HTML labels on the fly upsets React); only one is shown.
   shown: boolean
+  // Room names and other signs; hidden in first person, where they would float through the walls.
+  labels: boolean
   player: Player
   players: PlayerInfo[]
   onRoom: (room: RoomId) => void
@@ -410,7 +474,7 @@ type FloorSceneProps = {
   hinted: string | null
 }
 
-function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem, hinted }: FloorSceneProps) {
+function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, onItem, hinted }: FloorSceneProps) {
   const rooms = useMemo(() => (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape), [floor])
   const walls = useMemo(() => wallsOn(floor), [floor])
   const doors = useMemo(() => DOORS.filter((door) => !door.kind && ROOMS[door.a].floor === floor), [floor])
@@ -418,7 +482,7 @@ function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem, h
 
   return (
     <group visible={shown}>
-      {floor === 0 ? <Grass shown={shown} /> : <Attic shown={shown} />}
+      {floor === 0 ? <Grass shown={shown && labels} /> : <Attic shown={shown && labels} />}
       {rooms.map((room) => (
         <RoomFloor
           key={room.id}
@@ -427,11 +491,12 @@ function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem, h
           stars={room.playable ? roomStars(player, room.id) : null}
           here={player.position === room.id}
           shown={shown}
+          labels={labels}
           onClick={() => onRoom(room.id)}
         />
       ))}
       {walls.map((wall, index) => (
-        <WallPiece key={index} wall={wall} floor={floor} />
+        <WallPiece key={index} wall={wall} floor={floor} height={labels ? WALL_HEIGHT : ROOM_HEIGHT} />
       ))}
       {doors.map((door, index) => {
         const [x1, z1] = toWorld(door.from, floor)
@@ -444,7 +509,7 @@ function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem, h
           </mesh>
         )
       })}
-      <Stairs floor={floor} shown={shown} onClick={onStairs} />
+      <Stairs floor={floor} shown={shown} labels={labels} onClick={onStairs} />
       {items.map((item) => (
         <Furniture
           key={item.id}
@@ -508,9 +573,9 @@ function OutsideLabel({ point, text, shown }: { point: { x: number; y: number };
   )
 }
 
-type RoomFloorProps = { room: Room; name: string; stars: number | null; here: boolean; shown: boolean; onClick: () => void }
+type RoomFloorProps = { room: Room; name: string; stars: number | null; here: boolean; shown: boolean; labels: boolean; onClick: () => void }
 
-function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) {
+function RoomFloor({ room, name, stars, here, shown, labels, onClick }: RoomFloorProps) {
   const [hover, setHover] = useState(false)
   const geometry = useMemo(() => {
     const shape = new THREE.Shape()
@@ -554,6 +619,12 @@ function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) 
       >
         <meshStandardMaterial color={colour} emissive={here ? '#ffffff' : '#000000'} emissiveIntensity={here ? 0.08 : 0} />
       </mesh>
+      {!labels && !room.outside && (
+        // A ceiling, only in first person. It lets light through so the rooms are not dark.
+        <mesh geometry={geometry} position={[0, ROOM_HEIGHT, 0]} raycast={() => null}>
+          <meshStandardMaterial color="#fbf8f2" side={THREE.DoubleSide} />
+        </mesh>
+      )}
       {label && (
         <Label position={[label[0], 0.05, label[1] + 0.2]}>
           <div
@@ -561,7 +632,7 @@ function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) 
             role="button"
             tabIndex={0}
             aria-label={name}
-            hidden={!shown}
+            hidden={!shown || !labels}
             onClick={onClick}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
@@ -663,17 +734,17 @@ function Furniture({ item, floor, shown, tagged, hinted, found, onTap }: Furnitu
   )
 }
 
-function WallPiece({ wall, floor }: { wall: Wall; floor: Floor }) {
+function WallPiece({ wall, floor, height }: { wall: Wall; floor: Floor; height: number }) {
   const [x1, z1] = toWorld(wall.from, floor)
   const [x2, z2] = toWorld(wall.to, floor)
   const horizontal = wall.from.y === wall.to.y
   const length = horizontal ? Math.abs(x2 - x1) : Math.abs(z2 - z1)
   // Overlap the corners a little so walls meet without gaps.
   const size: [number, number, number] = horizontal
-    ? [length + WALL_THICKNESS, WALL_HEIGHT, WALL_THICKNESS]
-    : [WALL_THICKNESS, WALL_HEIGHT, length + WALL_THICKNESS]
+    ? [length + WALL_THICKNESS, height, WALL_THICKNESS]
+    : [WALL_THICKNESS, height, length + WALL_THICKNESS]
   return (
-    <mesh position={[(x1 + x2) / 2, WALL_HEIGHT / 2, (z1 + z2) / 2]} castShadow={!wall.glass} receiveShadow>
+    <mesh position={[(x1 + x2) / 2, height / 2, (z1 + z2) / 2]} castShadow={!wall.glass} receiveShadow>
       <boxGeometry args={size} />
       {wall.glass ? (
         <meshStandardMaterial color="#bfe6ff" transparent opacity={0.35} />
@@ -684,7 +755,7 @@ function WallPiece({ wall, floor }: { wall: Wall; floor: Floor }) {
   )
 }
 
-function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onClick: () => void }) {
+function Stairs({ floor, shown, labels, onClick }: { floor: Floor; shown: boolean; labels: boolean; onClick: () => void }) {
   const box =
     floor === 0
       ? { x: STAIRS_BOX.x1, y: STAIRS_BOX.y1, w: STAIRS_BOX.x2 - STAIRS_BOX.x1, h: STAIRS_BOX.y2 - STAIRS_BOX.y1 }
@@ -732,7 +803,7 @@ function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onCli
           className="label3d outside clickable"
           role="button"
           tabIndex={0}
-          hidden={!shown}
+          hidden={!shown || !labels}
           onClick={onClick}
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -757,13 +828,30 @@ type WalkerProps = {
   room: RoomId
   walk: React.RefObject<Walk | null>
   readInput: () => Stick
+  lookRef: React.RefObject<Look>
+  firstPerson: React.RefObject<boolean>
   onFloor: (floor: Floor) => void
   onArrive: (room: RoomId) => void
   onCancel: () => void
   onRoom: (room: RoomId) => void
 }
 
-function Walker({ colour, avatar, visible, position, floor, room, walk, readInput, onFloor, onArrive, onCancel, onRoom }: WalkerProps) {
+function Walker({
+  colour,
+  avatar,
+  visible,
+  position,
+  floor,
+  room,
+  walk,
+  readInput,
+  lookRef,
+  firstPerson,
+  onFloor,
+  onArrive,
+  onCancel,
+  onRoom,
+}: WalkerProps) {
   const group = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
   // Which walk we are on and how far along it, kept here so the walk itself is never changed.
@@ -774,7 +862,7 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
   const camera = useThree((state) => state.camera)
 
   function face(dx: number, dz: number) {
-    if (group.current) group.current.rotation.y = Math.atan2(dx, dz)
+    lookRef.current.heading = Math.atan2(dx, dz)
   }
 
   useFrame((state, delta) => {
@@ -813,13 +901,21 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
         onArrive(current.target)
       }
     } else if (pushing) {
-      // Walk relative to the camera: forward is away from the viewer.
-      const forward = new THREE.Vector3()
-      camera.getWorldDirection(forward)
-      forward.y = 0
-      forward.normalize()
-      const right = new THREE.Vector3(-forward.z, 0, forward.x)
-      const move = forward.multiplyScalar(stick.y).add(right.multiplyScalar(stick.x))
+      let move: THREE.Vector3
+      if (firstPerson.current) {
+        // Through the player's eyes: left and right turn, up and down walk forwards and backwards.
+        lookRef.current.heading -= stick.x * TURN_SPEED * dt
+        const heading = lookRef.current.heading
+        move = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(stick.y)
+      } else {
+        // Walk relative to the camera: forward is away from the viewer.
+        const forward = new THREE.Vector3()
+        camera.getWorldDirection(forward)
+        forward.y = 0
+        forward.normalize()
+        const right = new THREE.Vector3(-forward.z, 0, forward.x)
+        move = forward.multiplyScalar(stick.y).add(right.multiplyScalar(stick.x))
+      }
       if (move.lengthSq() > 1) move.normalize()
       move.multiplyScalar(FREE_SPEED * dt * UNITS_PER_METRE)
 
@@ -830,7 +926,8 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
       for (let i = 0; i < steps; i++) next = slide(next, move.x / steps, move.z / steps, onFloorNow)
       const [wx, wz] = toWorld(next, onFloorNow)
       if (wx !== here.x || wz !== here.z) {
-        face(move.x, move.z)
+        // In first person the player keeps facing forwards, also when stepping back.
+        if (!firstPerson.current) face(move.x, move.z)
         moving = true
       }
       here.set(wx, 0, wz)
@@ -859,6 +956,7 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
     }
 
     if (group.current) {
+      group.current.rotation.y = lookRef.current.heading
       group.current.position.copy(here)
       // Climb the steps on the ground floor.
       if (floor.current === 0) group.current.position.y = stairHeight(fromWorld(here.x, here.z, 0))
@@ -899,13 +997,46 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
   )
 }
 
-// Keeps the camera's view centred on the avatar while the player can still turn and zoom.
-function CameraRig({ target }: { target: React.RefObject<THREE.Vector3> }) {
+type CameraRigProps = {
+  target: React.RefObject<THREE.Vector3>
+  firstPerson: boolean
+  lookRef: React.RefObject<Look>
+  floor: React.RefObject<Floor>
+}
+
+// Overview: keeps the camera centred on the avatar while the player can still turn and zoom.
+// First person: puts the camera in the player's head, looking where they face.
+function CameraRig({ target, firstPerson, lookRef, floor }: CameraRigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   const camera = useThree((state) => state.camera)
   const first = useRef(true)
 
-  useFrame(() => {
+  useEffect(() => {
+    // Back in the overview, start again from above the player.
+    if (!firstPerson) first.current = true
+  }, [firstPerson])
+
+  useFrame((state) => {
+    // A wider view and a near plane close enough that walls right in front do not get cut away.
+    const lens = state.camera as THREE.PerspectiveCamera
+    const fov = firstPerson ? 70 : 45
+    if (lens.fov !== fov) {
+      lens.fov = fov
+      lens.near = firstPerson ? 0.03 : 0.1
+      lens.updateProjectionMatrix()
+    }
+    if (firstPerson) {
+      const here = target.current
+      const { heading, pitch } = lookRef.current
+      const height = EYE_HEIGHT + (floor.current === 0 ? stairHeight(fromWorld(here.x, here.z, 0)) : 0)
+      camera.position.set(here.x, height, here.z)
+      camera.lookAt(
+        here.x + Math.sin(heading) * Math.cos(pitch),
+        height + Math.sin(pitch),
+        here.z + Math.cos(heading) * Math.cos(pitch),
+      )
+      return
+    }
     const orbit = controls.current
     if (!orbit) return
     const goal = target.current.clone().setY(0.5)
@@ -923,6 +1054,7 @@ function CameraRig({ target }: { target: React.RefObject<THREE.Vector3> }) {
   return (
     <OrbitControls
       ref={controls}
+      enabled={!firstPerson}
       enablePan={false}
       minDistance={4}
       maxDistance={20}
