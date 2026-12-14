@@ -14,7 +14,7 @@
   --bad-soft: #fee2e2;
   --star: #f5b301;
   --shadow: 0 10px 30px rgb(60 40 160 / 0.12);
-  --page-bg: var(--bg);
+  --page-bg: linear-gradient(160deg, #fff4e0 0%, #f4ecff 55%, #e3f1ff 100%);
   --topbar-bg: rgb(255 255 255 / 0.8);
   --heading-font: 'Fredoka', sans-serif;
   --grass: #e4f2da;
@@ -25,33 +25,6 @@
   background: var(--page-bg);
   background-attachment: fixed;
   min-height: 100%;
-}
-
-/* Unicorn: pastel sky and rainbow. */
-:root[data-theme='unicorn'] {
-  --text: #4a2a6b;
-  --muted: #8a6aa6;
-  --border: #f6cde8;
-  --primary: #e0439a;
-  --primary-fill: linear-gradient(135deg, #ff5fae, #a45cff);
-  --primary-soft: #ffe6f4;
-  --shadow: 0 14px 36px rgb(224 67 154 / 0.18);
-  --page-bg: linear-gradient(160deg, #ffd9ee 0%, #eadcff 48%, #d7efff 100%);
-}
-
-/* Football: grass stripes, red and white. */
-:root[data-theme='football'] {
-  --text: #13261a;
-  --muted: #4d6655;
-  --border: #cfe3d4;
-  --primary: #d62828;
-  --primary-fill: #d62828;
-  --primary-soft: #ffe3e3;
-  --shadow: 0 14px 36px rgb(0 40 10 / 0.3);
-  --page-bg: repeating-linear-gradient(180deg, #2f9e44 0 90px, #37b24d 90px 180px);
-  --topbar-bg: rgb(255 255 255 / 0.92);
-  --heading-font: 'Rubik', sans-serif;
-  font-family: 'Rubik', system-ui, sans-serif;
 }
 
 * {
@@ -1016,12 +989,49 @@ button:disabled {
 }
 
 .footer {
-  text-align: center;
+  display: flex;
+  justify-content: center;
+  gap: 16px;
   padding: 12px;
 }
 
-:root[data-theme='football'] .footer .link {
-  color: #fff;
+.save-dialog h3 {
+  margin-top: 18px;
+  font-size: 1.05rem;
+}
+
+.suggestion-dialog label.file-button,
+.file-button {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.6em 1.3em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file-button:has(input:focus-visible) {
+  outline: 3px solid var(--primary);
+}
+
+.save-message {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.save-message.good {
+  background: var(--good-soft);
+}
+
+.save-message.bad {
+  background: var(--bad-soft);
 }
 
 @media (max-width: 600px) {

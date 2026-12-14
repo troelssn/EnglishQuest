@@ -9,4 +9,6 @@
 - **Billeder af rigtige ting:** Tegnede illustrationer i stedet for emoji.
 - **Dansk oplæsning af instruktioner** til de yngste, der ikke læser så hurtigt endnu.
 - **Statistik for forældre:** Hvilke ord sidder fast, og hvilke driller.
-- **Installer som app (PWA)**, så det kan bruges offline på iPad.
+- **Offline:** En service worker, så spillet også kan åbnes uden internet.
+- **Automatisk synkronisering** mellem enheder (kræver en sky-database; fravalgt indtil videre til fordel for gem-fil og gem-kode).
+- **Gem midt i en øvelse**, så man kan fortsætte en halvfærdig øvelse.

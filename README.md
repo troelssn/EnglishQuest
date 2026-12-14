@@ -6,7 +6,7 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
 
 ## Sådan spiller man
 
-1. Opret en spiller med navn, sværhedsgrad, figur og tema (enhjørning eller fodbold). Man kan også vælge, hvilket børneværelse der er ens eget, så står ens navn på døren.
+1. Vælg, om det er Sia (niveau 1) eller Theo (niveau 2), der spiller. Sværhedsgraden følger spilleren, og hver har sit eget værelse på kortet.
 2. Tryk på et rum på kortet. Figuren går derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen.
 3. Vælg en øvelse i rummet og tjen op til 3 stjerner.
 
@@ -28,9 +28,12 @@ Stue (familie), køkken (mad), bryggers (tøj og farver), bad (kroppen), gæstet
 
 Alt indhold ligger i [`src/content.ts`](src/content.ts), og kortet i [`src/house.ts`](src/house.ts).
 
-## Privatliv
+## Gem og fortsæt
 
-Spillernes navne og stjerner gemmes kun i browserens localStorage og sendes ingen steder hen.
+Spillet gemmer automatisk stjerner, hvor man står, og hvilket rum der var åbent, så man fortsætter, hvor man slap. Alt ligger i browserens localStorage og sendes ingen steder hen.
+
+- **💾 Gem og hent** laver en gem-fil eller en gem-kode, som kan indlæses på en anden enhed. Stjernerne lægges sammen, så intet går tabt.
+- På iPad: Føj spillet til hjemmeskærmen (Del → Føj til hjemmeskærm). Så kører det som en app, og Safari sletter ikke det gemte efter en pause.
 
 ## Udvikling
 
