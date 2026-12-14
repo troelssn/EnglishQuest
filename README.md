@@ -8,6 +8,7 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
 
 1. Vælg, om det er Sia (niveau 1) eller Theo (niveau 2), der spiller. Sværhedsgraden følger spilleren, og hver har sit eget værelse på kortet.
 2. Tryk på et rum på kortet. Figuren går derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen.
+   Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus (træk for at dreje, knib for at zoome). **🗺️ 2D-kort** skifter tilbage.
 3. Vælg en øvelse i rummet og tjen op til 3 stjerner.
 
 ## Øvelser
@@ -26,7 +27,7 @@ Oplæsning og talegenkendelse bruger browserens egne stemmer (britisk engelsk). 
 
 Stue (familie), køkken (mad), bryggers (tøj og farver), bad (kroppen), gæstetoilet (badeværelset), entré (hilsner), legerum (legetøj), kontor (skoleting), udestue (vejr og natur), garage (transport), soveværelse (tal og sengetid) og to børneværelser (dyr, og sport og fritid).
 
-Alt indhold ligger i [`src/content.ts`](src/content.ts), og kortet i [`src/house.ts`](src/house.ts).
+Alt indhold ligger i [`src/content.ts`](src/content.ts), og kortet i [`src/house.ts`](src/house.ts). 3D-huset bygges ud fra det samme kort ([`src/geometry.ts`](src/geometry.ts) laver gulve og vægge med dørhuller) med Three.js og indlæses først, når man vælger 3D.
 
 ## Gem og fortsæt
 
@@ -45,6 +46,6 @@ npm run lint
 npm run build
 ```
 
-Vite, React, TypeScript og vitest. Siden bygges og udgives til GitHub Pages af `.github/workflows/deploy-pages.yml`, når der merges til `main`.
+Vite, React, TypeScript, Three.js (via @react-three/fiber og drei) og vitest. Siden bygges og udgives til GitHub Pages af `.github/workflows/deploy-pages.yml`, når der merges til `main`.
 
 Idéer til senere står i [FUTURE_IMPROVEMENTS.md](FUTURE_IMPROVEMENTS.md). Forslag kan sendes med knappen 💡 i spillet.

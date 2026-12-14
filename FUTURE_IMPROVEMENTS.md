@@ -1,5 +1,9 @@
 # Idéer til senere
 
+- **3D, trin 2:** Joystick på skærmen og piletaster/WASD, så man kan gå frit rundt (med vægge, man ikke kan gå igennem).
+- **3D, trin 3:** Møbler og ting i rummene, man kan trykke på, så de siger deres engelske navn (fridge, sofa, bed …).
+- **3D:** Trappen animeres, så figuren går op og ned i stedet for at hoppe mellem etagerne.
+
 - **Gemte genstande:** Find et skjult ord eller en mønt i hvert rum, når alle øvelser har mindst én stjerne.
 - **Lås op:** 1. sal eller garagen låses op efter et antal stjerner, så der er noget at arbejde hen imod.
 - **Daglig opgave:** "Dagens rum" med ekstra stjerner.

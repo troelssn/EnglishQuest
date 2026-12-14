@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HouseMap } from './components/HouseMap'
+import { HouseView } from './components/HouseView'
 import { PlayerSelect } from './components/PlayerSelect'
 import { RoomPanel } from './components/RoomPanel'
 import { SaveDialog } from './components/SaveDialog'
@@ -56,7 +56,7 @@ export default function App() {
 
       <main>
         {player ? (
-          <HouseMap
+          <HouseView
             key={`${player.id}-${mapVersion}`}
             player={player}
             players={PLAYERS}
