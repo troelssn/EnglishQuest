@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, stairHeight, STAIR_STEPS, STAIRS_BOX, STAIRS_DOWN, STAIRS_UP } from '../collision'
 import { ITEMS, type Item } from '../furniture'
+import { hintAfter, huntPhrase, huntStars, huntTargets, isMatch, type Hint } from '../hunt'
 import { fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
 import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
 import { roomName } from '../names'
@@ -46,7 +47,8 @@ function Label(props: ComponentProps<typeof Html>) {
   )
 }
 
-type Walk = { points: Waypoint[]; target: RoomId }
+// open: whether to open the room's exercises on arrival (not after taking the stairs).
+type Walk = { points: Waypoint[]; target: RoomId; open: boolean }
 
 function worldOf(point: Waypoint): THREE.Vector3 {
   const [x, z] = toWorld(point, point.floor)
@@ -64,6 +66,14 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
   const [avatarFloor, setAvatarFloor] = useState<Floor>(start.floor)
   const [walking, setWalking] = useState(false)
   const [toast, setToast] = useState<Item | null>(null)
+  const [hunt, setHuntState] = useState<Hunt | null>(null)
+  // The latest hunt, so quick taps in a row each build on the one before.
+  const huntRef = useRef<Hunt | null>(null)
+  function setHunt(next: Hunt | null) {
+    huntRef.current = next
+    setHuntState(next)
+  }
+  const huntTimer = useRef<number | undefined>(undefined)
   const walk = useRef<Walk | null>(null)
   const avatarPosition = useRef(worldOf({ floor: start.floor, ...start.spot }))
   const floorRef = useRef<Floor>(start.floor)
@@ -111,7 +121,13 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
     if (paused) keys.current.clear()
   }, [paused])
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+  useEffect(
+    () => () => {
+      window.clearTimeout(toastTimer.current)
+      window.clearTimeout(huntTimer.current)
+    },
+    [],
+  )
 
   // Joystick and keys together, read by the walker every frame.
   function readInput(): Stick {
@@ -122,13 +138,13 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
     return input.current
   }
 
-  function walkTo(target: RoomId) {
+  function walkTo(target: RoomId, open = true) {
     if (walk.current) return
     if (target === player.position) {
-      if (ROOMS[target].playable) onEnter(target)
+      if (open && ROOMS[target].playable) onEnter(target)
       return
     }
-    walk.current = { points: route(player.position, target), target }
+    walk.current = { points: route(player.position, target), target, open }
     setWalking(true)
     setViewFloor(avatarFloor)
   }
@@ -140,10 +156,11 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
   }
 
   function arrived(target: RoomId) {
+    const open = walk.current?.open ?? true
     walk.current = null
     setWalking(false)
     onMove(target)
-    if (ROOMS[target].playable) onEnter(target)
+    if (open && ROOMS[target].playable) onEnter(target)
   }
 
   // The joystick or a key took over from tap-to-walk.
@@ -152,9 +169,41 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
     setWalking(false)
   }
 
+  function startHunt() {
+    const targets = huntTargets(player.level, floorRef.current)
+    window.clearTimeout(huntTimer.current)
+    setToast(null)
+    setHunt({ targets, index: 0, misses: 0, totalMisses: 0, result: null })
+    speak(huntPhrase(targets[0]))
+  }
+
+  function huntTap(current: Hunt, item: Item) {
+    if (current.result === 'right' || current.index >= current.targets.length) return
+    const target = current.targets[current.index]
+    if (isMatch(target, item)) {
+      speak(`Yes! The ${item.en}.`)
+      setHunt({ ...current, result: 'right', tapped: item })
+      window.clearTimeout(huntTimer.current)
+      huntTimer.current = window.setTimeout(() => {
+        const latest = huntRef.current
+        if (!latest) return
+        const index = latest.index + 1
+        setHunt({ ...latest, index, misses: 0, result: null, tapped: undefined })
+        if (index < latest.targets.length) speak(huntPhrase(latest.targets[index]))
+      }, 1800)
+    } else {
+      speak(`That's the ${item.en}. ${huntPhrase(target)}`)
+      setHunt({ ...current, misses: current.misses + 1, totalMisses: current.totalMisses + 1, result: 'wrong', tapped: item })
+    }
+  }
+
   function tapItem(item: Item) {
-    speak(item.en)
     onFind(item.id)
+    if (huntRef.current) {
+      huntTap(huntRef.current, item)
+      return
+    }
+    speak(item.en)
     setToast(item)
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 3500)
@@ -178,6 +227,11 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
             {floor === 0 ? '🏠 Stueetage' : '⬆️ 1. sal'}
           </button>
         ))}
+        {!hunt && (
+          <button type="button" className="tab hunt-start" onClick={startHunt} disabled={walking}>
+            🔎 Find it!
+          </button>
+        )}
         <span className="found-count" title="Tryk på ting i huset for at høre, hvad de hedder på engelsk">
           🔍 {foundCount}/{ITEMS.length} ting
         </span>
@@ -210,8 +264,9 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
                 player={player}
                 players={players}
                 onRoom={(room) => walkTo(room)}
-                onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom')}
+                onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom', false)}
                 onItem={tapItem}
+                hinted={hunt && hunt.index < hunt.targets.length && hintAfter(hunt.misses) === 'room' ? hunt.targets[hunt.index].en : null}
               />
             ))}
             <Walker
@@ -233,7 +288,20 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
         </LabelLayer.Provider>
         <div ref={labelLayer} className="label-layer" />
         <Joystick stickRef={stick} />
-        {toast && (
+        {hunt && (
+          <HuntBanner
+            hunt={hunt}
+            level={player.level}
+            onAgain={() => speak(huntPhrase(hunt.targets[hunt.index]))}
+            onRestart={startHunt}
+            onStop={() => {
+              window.clearTimeout(huntTimer.current)
+              setHunt(null)
+            }}
+            roomOf={(item) => roomName(ROOMS[item.room], players)}
+          />
+        )}
+        {toast && !hunt && (
           <div className="item-toast" role="status">
             <span className="item-toast-emoji">{toast.emoji}</span>
             <strong>{toast.en}</strong> = {toast.da}
@@ -252,6 +320,83 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
   )
 }
 
+type Hunt = {
+  targets: Item[]
+  index: number
+  // Wrong taps on the current thing, and in the whole hunt.
+  misses: number
+  totalMisses: number
+  result: 'right' | 'wrong' | null
+  tapped?: Item
+}
+
+type HuntBannerProps = {
+  hunt: Hunt
+  level: number
+  onAgain: () => void
+  onRestart: () => void
+  onStop: () => void
+  roomOf: (item: Item) => string
+}
+
+function HuntBanner({ hunt, level, onAgain, onRestart, onStop, roomOf }: HuntBannerProps) {
+  const total = hunt.targets.length
+  if (hunt.index >= total) {
+    const stars = huntStars(hunt.totalMisses)
+    return (
+      <div className="hunt-banner done" role="status">
+        <strong>🎉 Du fandt alle {total} ting!</strong>
+        <span className="hunt-stars" aria-label={`${stars} stjerner`}>
+          {'★'.repeat(stars)}
+          <span className="dim">{'★'.repeat(3 - stars)}</span>
+        </span>
+        <button type="button" className="primary" onClick={onRestart}>
+          Spil igen
+        </button>
+        <button type="button" className="ghost" onClick={onStop}>
+          Luk
+        </button>
+      </div>
+    )
+  }
+  const target = hunt.targets[hunt.index]
+  const hint: Hint = hintAfter(hunt.misses)
+  // Level 1 reads the word as well; level 2 listens first and sees it after a wrong tap.
+  const showWord = level === 1 || hint !== 'none'
+  return (
+    <div className={`hunt-banner ${hunt.result ?? ''}`} role="status">
+      <span className="hunt-count">
+        {hunt.index + 1}/{total}
+      </span>
+      <button type="button" className="speak-button" onClick={onAgain} aria-label="Hør igen">
+        🔊
+      </button>
+      <div className="hunt-text">
+        {hunt.result === 'right' && hunt.tapped ? (
+          <strong>
+            ✅ Yes! {hunt.tapped.emoji} {hunt.tapped.en} = {hunt.tapped.da}
+          </strong>
+        ) : (
+          <>
+            <strong>Find the {showWord ? target.en : '…'}!</strong>
+            {hunt.result === 'wrong' && hunt.tapped && (
+              <span className="hunt-wrong">
+                Det var {hunt.tapped.en} ({hunt.tapped.da}). Prøv igen!
+              </span>
+            )}
+            {hint !== 'none' && <span className="hunt-hint">På dansk: {target.da}</span>}
+            {hint === 'room' && <span className="hunt-hint">Se efter i {roomOf(target)} – den lyser.</span>}
+            {hint === 'none' && level !== 1 && <span className="hunt-hint">Lyt og find tingen i huset.</span>}
+          </>
+        )}
+      </div>
+      <button type="button" className="ghost hunt-stop" onClick={onStop} aria-label="Stop legen">
+        ✕
+      </button>
+    </div>
+  )
+}
+
 type FloorSceneProps = {
   floor: Floor
   // Both floors stay mounted (removing the HTML labels on the fly upsets React); only one is shown.
@@ -261,9 +406,11 @@ type FloorSceneProps = {
   onRoom: (room: RoomId) => void
   onStairs: () => void
   onItem: (item: Item) => void
+  // In "Find it!", after a few wrong taps the things with this word light up.
+  hinted: string | null
 }
 
-function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem }: FloorSceneProps) {
+function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem, hinted }: FloorSceneProps) {
   const rooms = useMemo(() => (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape), [floor])
   const walls = useMemo(() => wallsOn(floor), [floor])
   const doors = useMemo(() => DOORS.filter((door) => !door.kind && ROOMS[door.a].floor === floor), [floor])
@@ -305,7 +452,8 @@ function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem }:
           floor={floor}
           shown={shown}
           // Only the things in the player's room carry a tag, so the house does not fill up with them.
-          tagged={item.room === player.position}
+          tagged={item.room === player.position || item.en === hinted}
+          hinted={item.en === hinted}
           found={player.found.includes(item.id)}
           onTap={() => onItem(item)}
         />
@@ -437,10 +585,10 @@ function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) 
   )
 }
 
-type FurnitureProps = { item: Item; floor: Floor; shown: boolean; tagged: boolean; found: boolean; onTap: () => void }
+type FurnitureProps = { item: Item; floor: Floor; shown: boolean; tagged: boolean; hinted: boolean; found: boolean; onTap: () => void }
 
 // Simple shapes are enough: the point is the English word you hear when you tap the thing.
-function Furniture({ item, floor, shown, tagged, found, onTap }: FurnitureProps) {
+function Furniture({ item, floor, shown, tagged, hinted, found, onTap }: FurnitureProps) {
   const [x, z] = toWorld({ x: item.x, y: item.y }, floor)
   const w = item.w / UNITS_PER_METRE
   const d = item.d / UNITS_PER_METRE
@@ -502,7 +650,7 @@ function Furniture({ item, floor, shown, tagged, found, onTap }: FurnitureProps)
       <Label position={[0, top + 0.22, 0]}>
         <button
           type="button"
-          className={found ? 'item-tag found' : 'item-tag'}
+          className={['item-tag', found && 'found', hinted && 'hinted'].filter(Boolean).join(' ')}
           data-item={item.id}
           hidden={!shown || !tagged}
           onClick={onTap}

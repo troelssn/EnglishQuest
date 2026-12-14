@@ -13,6 +13,10 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
    - Man kan også trykke på et rum for at gå derhen.
    - **▶ Øvelser i …** åbner øvelserne i det rum, man står i.
    - Tingene i rummet har et lille mærke. Tryk på dem for at høre det engelske ord (fx *fridge*, *wardrobe*). Tællet 🔍 viser, hvor mange af de 35 ting man har fundet, og det gemmes som stjernerne.
+   - **🔎 Find it!** er en leg med fem runder. Man hører fx "Find the fridge!" og skal gå hen og trykke på den rigtige ting.
+     - Sia ser ordet og leder på den etage, hun står på.
+     - Theo hører kun ordet og leder i hele huset.
+     - Efter et forkert tryk kommer det danske ord. Efter tre forkerte tryk lyser tingen.
 3. Vælg en øvelse i rummet og tjen op til 3 stjerner.
 
 ## Øvelser

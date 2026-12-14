@@ -1,7 +1,7 @@
 # Idéer til senere
 
 - **3D:** Placér møblerne, så de passer til, hvordan der rent faktisk ser ud i jeres rum (de står i `src/furniture.ts`).
-- **3D:** En lille leg med tingene: "Find the fridge!" – man får et ord at høre og skal gå hen og trykke på den rigtige ting.
+- **Find it!:** Gem den bedste score, og lad Theo få sætninger som "Find something you can sit on".
 
 - **Gemte genstande:** Find et skjult ord eller en mønt i hvert rum, når alle øvelser har mindst én stjerne.
 - **Lås op:** 1. sal eller garagen låses op efter et antal stjerner, så der er noget at arbejde hen imod.
