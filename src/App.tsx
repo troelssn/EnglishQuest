@@ -62,6 +62,10 @@ export default function App() {
             players={PLAYERS}
             onMove={(room) => update((current) => ({ ...current, position: room }))}
             onEnter={(room) => update((current) => ({ ...current, openRoom: room }))}
+            paused={Boolean(player.openRoom) || saveOpen || suggestOpen}
+            onFind={(itemId) =>
+              update((current) => (current.found.includes(itemId) ? current : { ...current, found: [...current.found, itemId] }))
+            }
           />
         ) : (
           <PlayerSelect players={players} onPick={(picked) => setCurrentId(picked.id)} />

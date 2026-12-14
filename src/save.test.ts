@@ -35,7 +35,7 @@ describe('save file and code', () => {
 describe('clean', () => {
   it('drops broken values', () => {
     const cleaned = clean({ sia: { position: 'moon', stars: { 'kitchen:words': 9, 'bad key': 1, 'office:read': 2 }, openRoom: 'landing' } })
-    expect(cleaned.sia).toEqual({ position: 'entrance', stars: { 'office:read': 2 }, openRoom: null, updatedAt: 0 })
+    expect(cleaned.sia).toEqual({ position: 'entrance', stars: { 'office:read': 2 }, openRoom: null, found: [], updatedAt: 0 })
     expect(cleaned.theo).toEqual(emptyProgress())
   })
 })
@@ -48,6 +48,15 @@ describe('merge', () => {
     expect(merged.sia.position).toBe('garage')
     expect(merged.sia.stars).toEqual({ 'kitchen:words': 3, 'office:read': 2, 'garage:build': 3 })
     expect(merged.sia.updatedAt).toBe(20)
+  })
+
+  it('keeps everything either device has found', () => {
+    const merged = merge(progress({ theo: { found: ['car', 'bike'] } }), progress({ theo: { found: ['bike', 'fridge'] } }))
+    expect(merged.theo.found.sort()).toEqual(['bike', 'car', 'fridge'])
+  })
+
+  it('drops unknown found ids', () => {
+    expect(clean({ sia: { found: ['car', 'unicorn-castle', 7, 'car'] } }).sia.found).toEqual(['car'])
   })
 })
 

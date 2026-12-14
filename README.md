@@ -8,7 +8,11 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
 
 1. Vælg, om det er Sia (niveau 1) eller Theo (niveau 2), der spiller. Sværhedsgraden følger spilleren, og hver har sit eget værelse på kortet.
 2. Tryk på et rum på kortet. Figuren går derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen.
-   Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus (træk for at dreje, knib for at zoome). **🗺️ 2D-kort** skifter tilbage.
+   Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus. **🗺️ 2D-kort** skifter tilbage. I 3D-huset:
+   - Man går frit rundt med joysticket nederst til venstre eller med piletasterne/WASD. Man kan ikke gå gennem vægge, og man skifter etage ved at gå op eller ned ad trappen.
+   - Man kan også trykke på et rum for at gå derhen.
+   - **▶ Øvelser i …** åbner øvelserne i det rum, man står i.
+   - Tingene i rummet har et lille mærke. Tryk på dem for at høre det engelske ord (fx *fridge*, *wardrobe*). Tællet 🔍 viser, hvor mange af de 35 ting man har fundet, og det gemmes som stjernerne.
 3. Vælg en øvelse i rummet og tjen op til 3 stjerner.
 
 ## Øvelser
@@ -27,7 +31,7 @@ Oplæsning og talegenkendelse bruger browserens egne stemmer (britisk engelsk). 
 
 Stue (familie), køkken (mad), bryggers (tøj og farver), bad (kroppen), gæstetoilet (badeværelset), entré (hilsner), legerum (legetøj), kontor (skoleting), udestue (vejr og natur), garage (transport), soveværelse (tal og sengetid) og to børneværelser (dyr, og sport og fritid).
 
-Alt indhold ligger i [`src/content.ts`](src/content.ts), og kortet i [`src/house.ts`](src/house.ts). 3D-huset bygges ud fra det samme kort ([`src/geometry.ts`](src/geometry.ts) laver gulve og vægge med dørhuller) med Three.js og indlæses først, når man vælger 3D.
+Alt indhold ligger i [`src/content.ts`](src/content.ts), kortet i [`src/house.ts`](src/house.ts) og tingene i 3D-huset i [`src/furniture.ts`](src/furniture.ts). 3D-huset bygges ud fra det samme kort ([`src/geometry.ts`](src/geometry.ts) laver gulve og vægge med dørhuller) med Three.js og indlæses først, når man vælger 3D.
 
 ## Gem og fortsæt
 
