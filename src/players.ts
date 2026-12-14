@@ -22,6 +22,8 @@ export type Progress = {
   stars: Record<string, number>
   // The room panel that was open, so the game can reopen it next time.
   openRoom: RoomId | null
+  // Things in the 3D house the player has tapped (ids from furniture.ts).
+  found: string[]
   updatedAt: number
 }
 
@@ -35,7 +37,7 @@ export const PLAYERS: PlayerInfo[] = [
 export type AllProgress = Record<PlayerId, Progress>
 
 export function emptyProgress(): Progress {
-  return { position: 'entrance', stars: {}, openRoom: null, updatedAt: 0 }
+  return { position: 'entrance', stars: {}, openRoom: null, found: [], updatedAt: 0 }
 }
 
 export function withPlayer(info: PlayerInfo, all: AllProgress): Player {

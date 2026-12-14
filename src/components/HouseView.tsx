@@ -15,6 +15,8 @@ type Props = {
   players: PlayerInfo[]
   onMove: (room: RoomId) => void
   onEnter: (room: RoomId) => void
+  paused: boolean
+  onFind: (itemId: string) => void
 }
 
 function hasWebGL() {
@@ -52,7 +54,7 @@ export function HouseView(props: Props) {
           <House3D {...props} />
         </Suspense>
       ) : (
-        <HouseMap {...props} />
+        <HouseMap player={props.player} players={props.players} onMove={props.onMove} onEnter={props.onEnter} />
       )}
     </>
   )

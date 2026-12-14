@@ -1,23 +1,31 @@
 import { Html, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { createContext, useContext, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { pathPoints, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
+import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, STAIRS_DOWN, STAIRS_UP } from '../collision'
+import { ITEMS, type Item } from '../furniture'
+import { fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
 import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
 import { roomName } from '../names'
 import { roomStars, type Player, type PlayerInfo } from '../players'
+import { speak } from '../speech'
+import { Joystick, type Stick } from './Joystick'
 
 type Props = {
   player: Player
   players: PlayerInfo[]
   onMove: (room: RoomId) => void
   onEnter: (room: RoomId) => void
+  // True while a room panel or dialog is open: the keyboard and joystick then do nothing.
+  paused: boolean
+  onFind: (itemId: string) => void
 }
 
 const WALL_HEIGHT = 1.5
 const WALL_THICKNESS = 0.12
-const WALK_SPEED = 2.4 // metres per second
+const WALK_SPEED = 2.4 // metres per second, tap-to-walk
+const FREE_SPEED = 2.2 // metres per second, joystick and keys
 const MAX_ROOM_STARS = 15
 const BODY_COLOURS: Record<string, string> = { sia: '#ec4899', theo: '#2f6fde' }
 
@@ -50,14 +58,69 @@ function isTap(event: ThreeEvent<MouseEvent>) {
   return event.delta < 8
 }
 
-export default function House3D({ player, players, onMove, onEnter }: Props) {
+export default function House3D({ player, players, onMove, onEnter, paused, onFind }: Props) {
   const start = ROOMS[player.position]
   const [viewFloor, setViewFloor] = useState<Floor>(start.floor)
   const [avatarFloor, setAvatarFloor] = useState<Floor>(start.floor)
   const [walking, setWalking] = useState(false)
+  const [toast, setToast] = useState<Item | null>(null)
   const walk = useRef<Walk | null>(null)
   const avatarPosition = useRef(worldOf({ floor: start.floor, ...start.spot }))
+  const floorRef = useRef<Floor>(start.floor)
   const labelLayer = useRef<HTMLDivElement>(null)
+  // Where the joystick and the arrow keys point: x is right, y is forward, both -1..1.
+  const stick = useRef<Stick>({ x: 0, y: 0 })
+  const keys = useRef(new Set<string>())
+  const input = useRef<Stick>({ x: 0, y: 0 })
+  const toastTimer = useRef<number | undefined>(undefined)
+
+  const playable = ROOMS[player.position].playable
+
+  // Keyboard: arrows or WASD to walk, Enter to go into the room.
+  useEffect(() => {
+    const map: Record<string, string> = {
+      ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    }
+    const typing = (target: EventTarget | null) => target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+    function down(event: KeyboardEvent) {
+      if (paused || typing(event.target)) return
+      const direction = map[event.code]
+      if (direction) {
+        event.preventDefault()
+        keys.current.add(direction)
+      } else if (event.key === 'Enter' && event.target === document.body && ROOMS[player.position].playable) {
+        onEnter(player.position)
+      }
+    }
+    function up(event: KeyboardEvent) {
+      const direction = map[event.code]
+      if (direction) keys.current.delete(direction)
+    }
+    const clear = () => keys.current.clear()
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', clear)
+    }
+  }, [paused, player.position, onEnter])
+
+  useEffect(() => {
+    if (paused) keys.current.clear()
+  }, [paused])
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+
+  // Joystick and keys together, read by the walker every frame.
+  function readInput(): Stick {
+    const held = keys.current
+    const x = stick.current.x + (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)
+    const y = stick.current.y + (held.has('up') ? 1 : 0) - (held.has('down') ? 1 : 0)
+    input.current = paused ? { x: 0, y: 0 } : { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) }
+    return input.current
+  }
 
   function walkTo(target: RoomId) {
     if (walk.current) return
@@ -71,6 +134,7 @@ export default function House3D({ player, players, onMove, onEnter }: Props) {
   }
 
   function changeFloor(floor: Floor) {
+    floorRef.current = floor
     setAvatarFloor(floor)
     setViewFloor(floor)
   }
@@ -81,6 +145,22 @@ export default function House3D({ player, players, onMove, onEnter }: Props) {
     onMove(target)
     if (ROOMS[target].playable) onEnter(target)
   }
+
+  // The joystick or a key took over from tap-to-walk.
+  function cancelWalk() {
+    walk.current = null
+    setWalking(false)
+  }
+
+  function tapItem(item: Item) {
+    speak(item.en)
+    onFind(item.id)
+    setToast(item)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 3500)
+  }
+
+  const foundCount = player.found.length
 
   return (
     <section className="house house-3d" aria-label="Huset i 3D">
@@ -98,49 +178,75 @@ export default function House3D({ player, players, onMove, onEnter }: Props) {
             {floor === 0 ? '🏠 Stueetage' : '⬆️ 1. sal'}
           </button>
         ))}
+        <span className="found-count" title="Tryk på ting i huset for at høre, hvad de hedder på engelsk">
+          🔍 {foundCount}/{ITEMS.length} ting
+        </span>
       </div>
       <p className="muted map-help">
-        {walking ? 'På vej…' : 'Tryk på et gulv for at gå derhen. Træk for at dreje, knib eller rul for at zoome.'}
+        {walking
+          ? 'På vej…'
+          : 'Gå med joysticket eller piletasterne, eller tryk på et rum. Tryk på tingene i rummet for at høre dem på engelsk.'}
       </p>
       <div className="canvas-wrap">
         <LabelLayer.Provider value={labelLayer}>
-        <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 11, 9], fov: 45 }}>
-          <color attach="background" args={['#d7ecff']} />
-          <ambientLight intensity={0.75} />
-          <directionalLight
-            position={[8, 16, 6]}
-            intensity={1.6}
-            castShadow
-            shadow-mapSize={[2048, 2048]}
-            shadow-camera-left={-14}
-            shadow-camera-right={14}
-            shadow-camera-top={14}
-            shadow-camera-bottom={-14}
-          />
-          {([0, 1] as Floor[]).map((floor) => (
-            <FloorScene
-              key={floor}
-              floor={floor}
-              shown={floor === viewFloor}
-              player={player}
-              players={players}
-              onRoom={(room) => walkTo(room)}
-              onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom')}
+          <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 11, 9], fov: 45 }}>
+            <color attach="background" args={['#d7ecff']} />
+            <ambientLight intensity={0.75} />
+            <directionalLight
+              position={[8, 16, 6]}
+              intensity={1.6}
+              castShadow
+              shadow-mapSize={[2048, 2048]}
+              shadow-camera-left={-14}
+              shadow-camera-right={14}
+              shadow-camera-top={14}
+              shadow-camera-bottom={-14}
             />
-          ))}
-          <Walker
-            colour={BODY_COLOURS[player.id] ?? '#2f6fde'}
-            avatar={player.avatar}
-            visible={avatarFloor === viewFloor}
-            position={avatarPosition}
-            walk={walk}
-            onFloor={changeFloor}
-            onArrive={arrived}
-          />
-          <CameraRig target={avatarPosition} />
-        </Canvas>
+            {([0, 1] as Floor[]).map((floor) => (
+              <FloorScene
+                key={floor}
+                floor={floor}
+                shown={floor === viewFloor}
+                player={player}
+                players={players}
+                onRoom={(room) => walkTo(room)}
+                onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom')}
+                onItem={tapItem}
+              />
+            ))}
+            <Walker
+              colour={BODY_COLOURS[player.id] ?? '#2f6fde'}
+              avatar={player.avatar}
+              visible={avatarFloor === viewFloor}
+              position={avatarPosition}
+              floor={floorRef}
+              room={player.position}
+              walk={walk}
+              readInput={readInput}
+              onFloor={changeFloor}
+              onArrive={arrived}
+              onCancel={cancelWalk}
+              onRoom={onMove}
+            />
+            <CameraRig target={avatarPosition} />
+          </Canvas>
         </LabelLayer.Provider>
         <div ref={labelLayer} className="label-layer" />
+        <Joystick stickRef={stick} />
+        {toast && (
+          <div className="item-toast" role="status">
+            <span className="item-toast-emoji">{toast.emoji}</span>
+            <strong>{toast.en}</strong> = {toast.da}
+            <button type="button" className="speak-button" onClick={() => speak(toast.en)} aria-label={`Hør: ${toast.en}`}>
+              🔊
+            </button>
+          </div>
+        )}
+        {playable && !walking && !paused && (
+          <button type="button" className="primary enter-room" onClick={() => onEnter(player.position)}>
+            ▶ Øvelser i {roomName(ROOMS[player.position], players)}
+          </button>
+        )}
       </div>
     </section>
   )
@@ -154,12 +260,14 @@ type FloorSceneProps = {
   players: PlayerInfo[]
   onRoom: (room: RoomId) => void
   onStairs: () => void
+  onItem: (item: Item) => void
 }
 
-function FloorScene({ floor, shown, player, players, onRoom, onStairs }: FloorSceneProps) {
+function FloorScene({ floor, shown, player, players, onRoom, onStairs, onItem }: FloorSceneProps) {
   const rooms = useMemo(() => (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape), [floor])
   const walls = useMemo(() => wallsOn(floor), [floor])
   const doors = useMemo(() => DOORS.filter((door) => !door.kind && ROOMS[door.a].floor === floor), [floor])
+  const items = useMemo(() => ITEMS.filter((item) => ROOMS[item.room].floor === floor), [floor])
 
   return (
     <group visible={shown}>
@@ -190,6 +298,18 @@ function FloorScene({ floor, shown, player, players, onRoom, onStairs }: FloorSc
         )
       })}
       <Stairs floor={floor} shown={shown} onClick={onStairs} />
+      {items.map((item) => (
+        <Furniture
+          key={item.id}
+          item={item}
+          floor={floor}
+          shown={shown}
+          // Only the things in the player's room carry a tag, so the house does not fill up with them.
+          tagged={item.room === player.position}
+          found={player.found.includes(item.id)}
+          onTap={() => onItem(item)}
+        />
+      ))}
     </group>
   )
 }
@@ -317,6 +437,84 @@ function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) 
   )
 }
 
+type FurnitureProps = { item: Item; floor: Floor; shown: boolean; tagged: boolean; found: boolean; onTap: () => void }
+
+// Simple shapes are enough: the point is the English word you hear when you tap the thing.
+function Furniture({ item, floor, shown, tagged, found, onTap }: FurnitureProps) {
+  const [x, z] = toWorld({ x: item.x, y: item.y }, floor)
+  const w = item.w / UNITS_PER_METRE
+  const d = item.d / UNITS_PER_METRE
+  const tap = (event: ThreeEvent<MouseEvent>) => {
+    if (!shown || !isTap(event)) return
+    event.stopPropagation()
+    onTap()
+  }
+  const material = <meshStandardMaterial color={item.colour} />
+  let shape: React.ReactNode
+  if (item.id === 'tree') {
+    shape = (
+      <>
+        <mesh position={[0, 0.6, 0]} castShadow>
+          <cylinderGeometry args={[0.12, 0.16, 1.2, 10]} />
+          <meshStandardMaterial color="#7a5230" />
+        </mesh>
+        <mesh position={[0, 1.7, 0]} castShadow>
+          <sphereGeometry args={[w / 1.3, 16, 12]} />
+          {material}
+        </mesh>
+      </>
+    )
+  } else if (item.round && item.h < 0.4) {
+    shape = (
+      <mesh position={[0, w / 2, 0]} castShadow>
+        <sphereGeometry args={[w / 2, 16, 12]} />
+        {material}
+      </mesh>
+    )
+  } else if (item.round) {
+    shape = (
+      <mesh position={[0, item.h / 2, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[w / 2, w / 2, item.h, 20]} />
+        {material}
+      </mesh>
+    )
+  } else {
+    shape = (
+      <mesh position={[0, item.h / 2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[w, item.h, d]} />
+        {material}
+      </mesh>
+    )
+  }
+  const top = item.id === 'tree' ? 2.4 : item.round && item.h < 0.4 ? w : item.h
+  return (
+    <group
+      position={[x, 0, z]}
+      onClick={tap}
+      onPointerOver={() => {
+        if (shown) document.body.style.cursor = 'pointer'
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = ''
+      }}
+    >
+      {shape}
+      <Label position={[0, top + 0.22, 0]}>
+        <button
+          type="button"
+          className={found ? 'item-tag found' : 'item-tag'}
+          data-item={item.id}
+          hidden={!shown || !tagged}
+          onClick={onTap}
+          aria-label={found ? item.en : 'Tryk og hør, hvad det hedder'}
+        >
+          {item.emoji}
+        </button>
+      </Label>
+    </group>
+  )
+}
+
 function WallPiece({ wall, floor }: { wall: Wall; floor: Floor }) {
   const [x1, z1] = toWorld(wall.from, floor)
   const [x2, z2] = toWorld(wall.to, floor)
@@ -402,51 +600,110 @@ type WalkerProps = {
   avatar: string
   visible: boolean
   position: React.RefObject<THREE.Vector3>
+  floor: React.RefObject<Floor>
+  room: RoomId
   walk: React.RefObject<Walk | null>
+  readInput: () => Stick
   onFloor: (floor: Floor) => void
   onArrive: (room: RoomId) => void
+  onCancel: () => void
+  onRoom: (room: RoomId) => void
 }
 
-function Walker({ colour, avatar, visible, position, walk, onFloor, onArrive }: WalkerProps) {
+function Walker({ colour, avatar, visible, position, floor, room, walk, readInput, onFloor, onArrive, onCancel, onRoom }: WalkerProps) {
   const group = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
-  const floor = useRef<Floor | null>(null)
   // Which walk we are on and how far along it, kept here so the walk itself is never changed.
   const progress = useRef<{ walk: Walk | null; index: number }>({ walk: null, index: 1 })
+  // The stairs only work again after the player has stepped off them.
+  const stairsArmed = useRef(true)
+  const lastRoom = useRef<RoomId>(room)
+  const camera = useThree((state) => state.camera)
+
+  function face(dx: number, dz: number) {
+    if (group.current) group.current.rotation.y = Math.atan2(dx, dz)
+  }
 
   useFrame((state, delta) => {
-    const current = walk.current
     const here = position.current
+    const dt = Math.min(delta, 0.1)
     let moving = false
+    const stick = readInput()
+    const pushing = Math.hypot(stick.x, stick.y) > 0.15
+
+    if (pushing && walk.current) onCancel()
+
+    const current = walk.current
     if (current && progress.current.walk !== current) progress.current = { walk: current, index: 1 }
     if (current) {
       const point = current.points[progress.current.index]
-      if (floor.current === null) floor.current = current.points[0].floor
       if (point.floor !== floor.current) {
         // Up or down the stairs: appear on the other floor.
-        floor.current = point.floor
         here.copy(worldOf(point))
         onFloor(point.floor)
         progress.current.index++
       } else {
         const goal = worldOf(point)
-        const step = WALK_SPEED * Math.min(delta, 0.05)
-        const distance = here.distanceTo(goal)
-        if (distance <= step) {
+        const step = WALK_SPEED * dt
+        if (here.distanceTo(goal) <= step) {
           here.copy(goal)
           progress.current.index++
         } else {
           const direction = goal.clone().sub(here).normalize()
           here.addScaledVector(direction, step)
-          if (group.current) group.current.rotation.y = Math.atan2(direction.x, direction.z)
+          face(direction.x, direction.z)
           moving = true
         }
       }
       if (progress.current.index >= current.points.length) {
-        floor.current = null
+        lastRoom.current = current.target
         onArrive(current.target)
       }
+    } else if (pushing) {
+      // Walk relative to the camera: forward is away from the viewer.
+      const forward = new THREE.Vector3()
+      camera.getWorldDirection(forward)
+      forward.y = 0
+      forward.normalize()
+      const right = new THREE.Vector3(-forward.z, 0, forward.x)
+      const move = forward.multiplyScalar(stick.y).add(right.multiplyScalar(stick.x))
+      if (move.lengthSq() > 1) move.normalize()
+      move.multiplyScalar(FREE_SPEED * dt * UNITS_PER_METRE)
+
+      const onFloorNow = floor.current
+      // Small steps, so a slow frame cannot carry the player through a wall.
+      const steps = Math.max(1, Math.ceil(move.length() / 3))
+      let next = fromWorld(here.x, here.z, onFloorNow)
+      for (let i = 0; i < steps; i++) next = slide(next, move.x / steps, move.z / steps, onFloorNow)
+      const [wx, wz] = toWorld(next, onFloorNow)
+      if (wx !== here.x || wz !== here.z) {
+        face(move.x, move.z)
+        moving = true
+      }
+      here.set(wx, 0, wz)
+
+      // Stepping onto the top end of the stairs changes floor.
+      const stairs = onFloorNow === 0 ? STAIRS_UP : STAIRS_DOWN
+      const onStairs = inRect(next, stairs)
+      if (onStairs && stairsArmed.current) {
+        stairsArmed.current = false
+        const otherFloor: Floor = onFloorNow === 0 ? 1 : 0
+        const arrival = otherFloor === 1 ? ARRIVE_UPSTAIRS : ARRIVE_DOWNSTAIRS
+        here.copy(worldOf({ floor: otherFloor, ...arrival }))
+        onFloor(otherFloor)
+        const arrivedIn = otherFloor === 1 ? 'landing' : 'playroom'
+        lastRoom.current = arrivedIn
+        onRoom(arrivedIn)
+      } else {
+        if (!onStairs) stairsArmed.current = true
+        const inRoom = roomAt(next, onFloorNow)
+        if (inRoom && inRoom !== lastRoom.current) {
+          lastRoom.current = inRoom
+          onRoom(inRoom)
+        }
+      }
     }
+
     if (group.current) group.current.position.copy(here)
     if (body.current) body.current.position.y = moving ? Math.abs(Math.sin(state.clock.elapsedTime * 10)) * 0.06 : 0
   })

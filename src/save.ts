@@ -1,5 +1,6 @@
 // Saving progress: localStorage on this device, plus a save file or code to move it to another device.
 
+import { ITEM_IDS } from './furniture'
 import { ROOMS, type RoomId } from './house'
 import { emptyProgress, PLAYERS, type AllProgress, type PlayerId, type Progress } from './players'
 import { load, save } from './storage'
@@ -38,7 +39,7 @@ export function fromLegacy(legacy: unknown): Partial<AllProgress> {
     const match = legacy.find(
       (entry) => entry && typeof entry.name === 'string' && entry.name.trim().toLowerCase() === info.name.toLowerCase(),
     )
-    if (match) result[info.id] = { position: match.position, stars: match.stars, openRoom: null, updatedAt: Date.now() }
+    if (match) result[info.id] = { position: match.position, stars: match.stars, openRoom: null, found: [], updatedAt: Date.now() }
   }
   return result
 }
@@ -62,6 +63,7 @@ function cleanOne(value: unknown): Progress {
     position: isRoom(raw.position) ? raw.position : base.position,
     stars,
     openRoom: isRoom(raw.openRoom) && ROOMS[raw.openRoom].playable ? raw.openRoom : null,
+    found: Array.isArray(raw.found) ? [...new Set(raw.found.filter((id): id is string => typeof id === 'string' && ITEM_IDS.has(id)))] : [],
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
   }
 }
@@ -80,7 +82,8 @@ export function merge(a: AllProgress, b: AllProgress): AllProgress {
       const newer = theirs.updatedAt > mine.updatedAt ? theirs : mine
       const stars = { ...mine.stars }
       for (const [key, count] of Object.entries(theirs.stars)) stars[key] = Math.max(stars[key] ?? 0, count)
-      return [id, { ...newer, stars, updatedAt: Math.max(mine.updatedAt, theirs.updatedAt) }]
+      const found = [...new Set([...mine.found, ...theirs.found])]
+      return [id, { ...newer, stars, found, updatedAt: Math.max(mine.updatedAt, theirs.updatedAt) }]
     }),
   ) as AllProgress
 }

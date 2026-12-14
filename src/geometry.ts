@@ -1,6 +1,6 @@
 // Turns the 2D map in house.ts into shapes for the 3D view: floor outlines and wall pieces with gaps for doors.
 
-import { DOORS, ROOMS, type Floor, type Point, type Room } from './house'
+import { DOORS, ROOMS, type Floor, type Point, type Room, type RoomId } from './house'
 
 // Map units per metre. The ground floor is about 15 x 11 metres.
 export const UNITS_PER_METRE = 50
@@ -129,4 +129,30 @@ export function wallsOn(floor: Floor): Wall[] {
     add(glassParts, true)
   }
   return walls
+}
+
+// World [x, z] in metres -> map point on the given floor. The inverse of toWorld.
+export function fromWorld(x: number, z: number, floor: Floor): Point {
+  const offset = floor === 1 ? UPSTAIRS_OFFSET : { x: 0, y: 0 }
+  return { x: x * UNITS_PER_METRE + CENTRE.x - offset.x, y: z * UNITS_PER_METRE + CENTRE.y - offset.y }
+}
+
+// Ray casting point-in-polygon for the room outlines.
+export function inside(point: Point, polygon: Point[]): boolean {
+  let result = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]
+    const b = polygon[j]
+    if (a.y > point.y !== b.y > point.y && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) result = !result
+  }
+  return result
+}
+
+// Which room a point on a floor is in. Outdoors on the ground floor counts as the garden or the driveway.
+export function roomAt(point: Point, floor: Floor): RoomId | null {
+  for (const room of Object.values(ROOMS) as Room[]) {
+    if (room.floor === floor && room.shape && inside(point, pathPoints(room.shape))) return room.id
+  }
+  if (floor === 1) return null
+  return point.y < 320 ? 'gardenNorth' : 'frontSouth'
 }
