@@ -1,0 +1,12 @@
+# Idéer til senere
+
+- **Gemte genstande:** Find et skjult ord eller en mønt i hvert rum, når alle øvelser har mindst én stjerne.
+- **Lås op:** 1. sal eller garagen låses op efter et antal stjerner, så der er noget at arbejde hen imod.
+- **Daglig opgave:** "Dagens rum" med ekstra stjerner.
+- **Haven:** Gør haven og indkørslen til rum med egne øvelser (dyr i haven, trafik).
+- **Flere niveauer:** Et niveau 3 med datid, spørgsmål og længere historier.
+- **Gentag fejl:** Øv de ord, man har svaret forkert på, på tværs af rum.
+- **Billeder af rigtige ting:** Tegnede illustrationer i stedet for emoji.
+- **Dansk oplæsning af instruktioner** til de yngste, der ikke læser så hurtigt endnu.
+- **Statistik for forældre:** Hvilke ord sidder fast, og hvilke driller.
+- **Installer som app (PWA)**, så det kan bruges offline på iPad.
