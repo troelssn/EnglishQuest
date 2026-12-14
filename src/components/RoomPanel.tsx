@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { contentFor } from '../content'
 import { ROOMS, type RoomId } from '../house'
 import { roomName } from '../names'
-import { type Player } from '../players'
+import { type Player, type PlayerInfo } from '../players'
 import { ACTIVITIES, starKey, starsFor, type ActivityId } from '../quiz'
-import { CONFETTI } from '../theme'
 import { BuildGame } from './activities/BuildGame'
 import { ListenGame } from './activities/ListenGame'
 import { ReadGame } from './activities/ReadGame'
@@ -20,12 +19,14 @@ const ACTIVITY_INFO: Record<ActivityId, { emoji: string; name: string; about: st
   build: { emoji: '🧱', name: 'Byg sætningen', about: 'Sæt ordene i rigtig rækkefølge' },
 }
 
+const CONFETTI = ['⭐', '🎉', '✨', '🏆', '💖', '🥇']
+
 const GAMES = { words: WordGame, listen: ListenGame, speak: SpeakGame, read: ReadGame, build: BuildGame }
 
 type Props = {
   roomId: RoomId
   player: Player
-  players: Player[]
+  players: PlayerInfo[]
   onStars: (activity: ActivityId, stars: number) => void
   onClose: () => void
 }
@@ -73,7 +74,7 @@ export function RoomPanel({ roomId, player, players, onStars, onClose }: Props) 
           <div className="result">
             {result.stars === 3 && (
               <div className="confetti" aria-hidden="true">
-                {CONFETTI[player.theme].map((emoji, index) => (
+                {CONFETTI.map((emoji, index) => (
                   <span key={index} style={{ animationDelay: `${index * 0.08}s`, left: `${10 + index * 15}%` }}>
                     {emoji}
                   </span>

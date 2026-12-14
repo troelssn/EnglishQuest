@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ROOMS, doorsOnFloor, roomsOnFloor, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
 import { roomName } from '../names'
-import { roomStars, type Player } from '../players'
+import { roomStars, type Player, type PlayerInfo } from '../players'
 
 type Props = {
   player: Player
-  players: Player[]
+  players: PlayerInfo[]
   onMove: (room: RoomId) => void
   onEnter: (room: RoomId) => void
 }
