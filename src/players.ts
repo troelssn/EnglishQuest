@@ -1,6 +1,7 @@
 // The two players and their progress. Progress lives in this browser's localStorage
 // and can be moved to another device with a save file (see save.ts).
 
+import type { Appearance } from './appearance'
 import type { RoomId } from './house'
 import type { ActivityId, Level } from './quiz'
 import { starKey } from './quiz'
@@ -24,6 +25,8 @@ export type Progress = {
   openRoom: RoomId | null
   // Things in the 3D house the player has tapped (ids from furniture.ts).
   found: string[]
+  // How the figure in the 3D house looks; null until the child changes it (then the default is used).
+  appearance: Appearance | null
   updatedAt: number
 }
 
@@ -37,7 +40,7 @@ export const PLAYERS: PlayerInfo[] = [
 export type AllProgress = Record<PlayerId, Progress>
 
 export function emptyProgress(): Progress {
-  return { position: 'entrance', stars: {}, openRoom: null, found: [], updatedAt: 0 }
+  return { position: 'entrance', stars: {}, openRoom: null, found: [], appearance: null, updatedAt: 0 }
 }
 
 export function withPlayer(info: PlayerInfo, all: AllProgress): Player {

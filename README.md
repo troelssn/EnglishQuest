@@ -7,10 +7,12 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
 ## Sådan spiller man
 
 1. Vælg, om det er Sia (niveau 1) eller Theo (niveau 2), der spiller. Sværhedsgraden følger spilleren, og hver har sit eget værelse på kortet.
+   Med **🎨 Min figur** vælger barnet sin figurs udseende i 3D-huset: hud, frisure, hårfarve, trøje, bukser og noget på hovedet (kasket, krone, sløjfe, høretelefoner). Hvert valg bliver sagt på engelsk ("purple hair", "a crown"), og figuren gemmes med resten.
 2. Tryk på et rum på kortet. Figuren går derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen.
    Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus. **🗺️ 2D-kort** skifter tilbage. I 3D-huset:
    - Man går frit rundt med joysticket nederst til venstre eller med piletasterne/WASD. Man kan ikke gå gennem vægge, og man skifter etage ved at gå op eller ned ad trappen.
    - Man kan også trykke på et rum for at gå derhen.
+   - Huset har vinduer i ydervæggene. Dørene går op, når man kommer tæt på, og garageporten kører op.
    - **👀 Mine øjne** viser huset fra barnets egne øjne, med rigtige vægge og loft. Joysticket eller piletasterne går frem og tilbage og drejer. Træk i billedet for at se dig omkring. **🗺️ Oversigt** skifter tilbage, og spillet husker valget.
    - **▶ Øvelser i …** åbner øvelserne i det rum, man står i.
    - Tingene i rummet har et lille mærke. Tryk på dem for at høre det engelske ord (fx *fridge*, *wardrobe*). Tællet 🔍 viser, hvor mange af de 35 ting man har fundet, og det gemmes som stjernerne.

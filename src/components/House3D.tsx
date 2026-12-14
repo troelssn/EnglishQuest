@@ -6,12 +6,14 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, stairHeight, STAIR_STEPS, STAIRS_BOX, STAIRS_DOWN, STAIRS_UP } from '../collision'
 import { ITEMS, type Item } from '../furniture'
 import { hintAfter, huntPhrase, huntStars, huntTargets, isMatch, type Hint } from '../hunt'
-import { fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
-import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
+import { ATTIC, fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
+import { DOORS, ROOMS, route, type Door, type Floor, type Room, type RoomId, type Waypoint } from '../house'
 import { roomName } from '../names'
+import { appearanceOf, type Appearance } from '../appearance'
 import { roomStars, type Player, type PlayerInfo } from '../players'
 import { speak } from '../speech'
 import { load, save } from '../storage'
+import { Figure } from './Figure'
 import { Joystick, type Stick } from './Joystick'
 
 type Props = {
@@ -37,7 +39,6 @@ const CAMERA_KEY = 'englishquest.camera'
 // how far up or down they look (pitch).
 type Look = { heading: number; pitch: number }
 const MAX_ROOM_STARS = 15
-const BODY_COLOURS: Record<string, string> = { sia: '#ec4899', theo: '#2f6fde' }
 
 // The HTML labels live in their own layer on top of the canvas. Putting them inside the canvas'
 // wrapper (drei's default) makes React fail with "removeChild" when the 3D view closes.
@@ -315,6 +316,8 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
                 floor={floor}
                 shown={floor === viewFloor}
                 labels={!firstPerson}
+                avatar={avatarPosition}
+                avatarFloor={floorRef}
                 player={player}
                 players={players}
                 onRoom={(room) => walkTo(room)}
@@ -324,7 +327,7 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
               />
             ))}
             <Walker
-              colour={BODY_COLOURS[player.id] ?? '#2f6fde'}
+              look={appearanceOf(player)}
               avatar={player.avatar}
               visible={avatarFloor === viewFloor && !firstPerson}
               lookRef={look}
@@ -472,9 +475,12 @@ type FloorSceneProps = {
   onItem: (item: Item) => void
   // In "Find it!", after a few wrong taps the things with this word light up.
   hinted: string | null
+  // Where the player is, so doors can open as they come near.
+  avatar: React.RefObject<THREE.Vector3>
+  avatarFloor: React.RefObject<Floor>
 }
 
-function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, onItem, hinted }: FloorSceneProps) {
+function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, onItem, hinted, avatar, avatarFloor }: FloorSceneProps) {
   const rooms = useMemo(() => (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape), [floor])
   const walls = useMemo(() => wallsOn(floor), [floor])
   const doors = useMemo(() => DOORS.filter((door) => !door.kind && ROOMS[door.a].floor === floor), [floor])
@@ -509,6 +515,9 @@ function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, o
           </mesh>
         )
       })}
+      {doors.map((door, index) => (
+        <DoorLeaves key={index} door={door} floor={floor} wallHeight={labels ? WALL_HEIGHT : ROOM_HEIGHT} avatar={avatar} avatarFloor={avatarFloor} />
+      ))}
       <Stairs floor={floor} shown={shown} labels={labels} onClick={onStairs} />
       {items.map((item) => (
         <Furniture
@@ -541,8 +550,8 @@ function Grass({ shown }: { shown: boolean }) {
 }
 
 function Attic({ shown }: { shown: boolean }) {
-  const [x1, z1] = toWorld({ x: 20, y: 170 }, 1)
-  const [x2, z2] = toWorld({ x: 310, y: 440 }, 1)
+  const [x1, z1] = toWorld({ x: ATTIC.x1, y: ATTIC.y1 }, 1)
+  const [x2, z2] = toWorld({ x: ATTIC.x2, y: ATTIC.y2 }, 1)
   return (
     <>
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow>
@@ -734,24 +743,191 @@ function Furniture({ item, floor, shown, tagged, hinted, found, onTap }: Furnitu
   )
 }
 
+const SILL = 0.8 // metres up to the bottom of a window
+const DOOR_TOP = 2.0 // metres; lower in the overview, where the walls are low
+const OPEN_DISTANCE = 1.4 // metres from a door at which it opens
+
+// A wall, cut into pieces around its windows: full height between windows, and below and above each one.
 function WallPiece({ wall, floor, height }: { wall: Wall; floor: Floor; height: number }) {
-  const [x1, z1] = toWorld(wall.from, floor)
-  const [x2, z2] = toWorld(wall.to, floor)
   const horizontal = wall.from.y === wall.to.y
-  const length = horizontal ? Math.abs(x2 - x1) : Math.abs(z2 - z1)
-  // Overlap the corners a little so walls meet without gaps.
-  const size: [number, number, number] = horizontal
-    ? [length + WALL_THICKNESS, height, WALL_THICKNESS]
-    : [WALL_THICKNESS, height, length + WALL_THICKNESS]
+  const [a, b] = horizontal ? [wall.from.x, wall.to.x].sort((p, q) => p - q) : [wall.from.y, wall.to.y].sort((p, q) => p - q)
+  const at = horizontal ? wall.from.y : wall.from.x
+  const windowTop = Math.min(DOOR_TOP, height - 0.2)
+  const pieces: { from: number; to: number; bottom: number; top: number }[] = []
+  let cursor = a
+  for (const [w1, w2] of [...wall.windows].sort((p, q) => p[0] - q[0])) {
+    pieces.push({ from: cursor, to: w1, bottom: 0, top: height })
+    pieces.push({ from: w1, to: w2, bottom: 0, top: SILL })
+    pieces.push({ from: w1, to: w2, bottom: windowTop, top: height })
+    cursor = w2
+  }
+  pieces.push({ from: cursor, to: b, bottom: 0, top: height })
+
+  const centre = (from: number, to: number) => toWorld(horizontal ? { x: (from + to) / 2, y: at } : { x: at, y: (from + to) / 2 }, floor)
+  const material = wall.glass ? <meshStandardMaterial color="#bfe6ff" transparent opacity={0.35} /> : <meshStandardMaterial color="#f5f0e6" />
   return (
-    <mesh position={[(x1 + x2) / 2, height / 2, (z1 + z2) / 2]} castShadow={!wall.glass} receiveShadow>
-      <boxGeometry args={size} />
-      {wall.glass ? (
-        <meshStandardMaterial color="#bfe6ff" transparent opacity={0.35} />
+    <>
+      {pieces.map((piece, index) => {
+        // Overlap the corners a little so walls meet without gaps.
+        const extra = (piece.from === a ? WALL_THICKNESS / 2 : 0) + (piece.to === b ? WALL_THICKNESS / 2 : 0)
+        const shift = ((piece.to === b ? WALL_THICKNESS / 2 : 0) - (piece.from === a ? WALL_THICKNESS / 2 : 0)) / 2
+        const length = (piece.to - piece.from) / UNITS_PER_METRE + extra
+        const [x, z] = centre(piece.from, piece.to)
+        const size: [number, number, number] = horizontal
+          ? [length, piece.top - piece.bottom, WALL_THICKNESS]
+          : [WALL_THICKNESS, piece.top - piece.bottom, length]
+        if (length <= 0 || piece.top <= piece.bottom) return null
+        return (
+          <mesh
+            key={index}
+            position={[horizontal ? x + shift : x, (piece.bottom + piece.top) / 2, horizontal ? z : z + shift]}
+            castShadow={!wall.glass}
+            receiveShadow
+          >
+            <boxGeometry args={size} />
+            {material}
+          </mesh>
+        )
+      })}
+      {wall.windows.map(([w1, w2], index) => {
+        const [x, z] = centre(w1, w2)
+        return <WindowPane key={`w${index}`} x={x} z={z} horizontal={horizontal} width={(w2 - w1) / UNITS_PER_METRE} bottom={SILL} top={windowTop} />
+      })}
+    </>
+  )
+}
+
+type WindowPaneProps = { x: number; z: number; horizontal: boolean; width: number; bottom: number; top: number }
+
+// Glass with a white frame and a cross in the middle.
+function WindowPane({ x, z, horizontal, width, bottom, top }: WindowPaneProps) {
+  const height = top - bottom
+  const middle = (top + bottom) / 2
+  const bar = 0.05
+  const depth = WALL_THICKNESS + 0.02
+  const along = (length: number, thick: number): [number, number, number] =>
+    horizontal ? [length, thick, depth] : [depth, thick, length]
+  const across = (length: number, thick: number): [number, number, number] =>
+    horizontal ? [thick, length, depth] : [depth, length, thick]
+  const offset = (d: number): [number, number] => (horizontal ? [x + d, z] : [x, z + d])
+  const frame = <meshStandardMaterial color="#ffffff" />
+  return (
+    <group>
+      <mesh position={[x, middle, z]}>
+        <boxGeometry args={horizontal ? [width, height, 0.02] : [0.02, height, width]} />
+        <meshStandardMaterial color="#cfeaff" transparent opacity={0.35} />
+      </mesh>
+      {[bottom + bar / 2, top - bar / 2, middle].map((y, index) => (
+        <mesh key={`h${index}`} position={[x, y, z]}>
+          <boxGeometry args={along(width, bar)} />
+          {frame}
+        </mesh>
+      ))}
+      {[-width / 2 + bar / 2, width / 2 - bar / 2, 0].map((d, index) => {
+        const [px, pz] = offset(d)
+        return (
+          <mesh key={`v${index}`} position={[px, middle, pz]}>
+            <boxGeometry args={across(height, bar)} />
+            {frame}
+          </mesh>
+        )
+      })}
+    </group>
+  )
+}
+
+type DoorLeavesProps = {
+  door: Door
+  floor: Floor
+  wallHeight: number
+  avatar: React.RefObject<THREE.Vector3>
+  avatarFloor: React.RefObject<Floor>
+}
+
+// The door itself: it swings open (the garage door rolls up) when the player comes near.
+function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeavesProps) {
+  const horizontal = door.from.y === door.to.y
+  const [a, b] = horizontal ? [door.from.x, door.to.x].sort((p, q) => p - q) : [door.from.y, door.to.y].sort((p, q) => p - q)
+  const at = horizontal ? door.from.y : door.from.x
+  const length = (b - a) / UNITS_PER_METRE
+  const doorTop = Math.min(DOOR_TOP, wallHeight - 0.2)
+  const point = (along: number) => toWorld(horizontal ? { x: along, y: at } : { x: at, y: along }, floor)
+  const [mx, mz] = point((a + b) / 2)
+
+  // Swing into the indoor room (or into room b when both are indoors).
+  const inside = ROOMS[door.b].outside ? ROOMS[door.a] : ROOMS[door.b]
+  const side = Math.sign((horizontal ? inside.spot.y - at : inside.spot.x - at) || 1)
+  const kind = door.label === 'Garageport' ? 'garage' : door.label === 'dobbeltdør' ? 'double' : 'single'
+  const colour = door.label === 'Hoveddør' ? '#2f5d50' : kind === 'garage' ? '#d5d8dc' : '#faf6ee'
+
+  const hinges = useRef<(THREE.Group | null)[]>([])
+  const panel = useRef<THREE.Mesh>(null)
+  const open = useRef(0)
+
+  useFrame((_, delta) => {
+    const here = avatar.current
+    const near = avatarFloor.current === floor && Math.hypot(here.x - mx, here.z - mz) < OPEN_DISTANCE + length / 2
+    open.current += ((near ? 1 : 0) - open.current) * Math.min(1, delta * 6)
+    const angle = open.current * 1.45
+    hinges.current.forEach((hinge, index) => {
+      if (!hinge) return
+      // A leaf from the low end and, for double doors, a mirrored one from the high end.
+      const mirror = index === 1 ? -1 : 1
+      hinge.rotation.y = (horizontal ? -side : side) * angle * mirror
+    })
+    if (panel.current) {
+      const shown = 1 - open.current * 0.92
+      panel.current.scale.y = shown
+      panel.current.position.y = doorTop - (doorTop * shown) / 2
+    }
+  })
+
+  const leaf = (leafLength: number, direction: 1 | -1) => (
+    <>
+      <mesh position={horizontal ? [(direction * leafLength) / 2, doorTop / 2, 0] : [0, doorTop / 2, (direction * leafLength) / 2]} castShadow>
+        <boxGeometry args={horizontal ? [leafLength - 0.02, doorTop - 0.02, 0.04] : [0.04, doorTop - 0.02, leafLength - 0.02]} />
+        <meshStandardMaterial color={colour} />
+      </mesh>
+      <mesh
+        position={
+          horizontal ? [direction * (leafLength - 0.1), doorTop * 0.48, 0.04] : [0.04, doorTop * 0.48, direction * (leafLength - 0.1)]
+        }
+      >
+        <sphereGeometry args={[0.03, 8, 8]} />
+        <meshStandardMaterial color="#c9a227" metalness={0.6} roughness={0.3} />
+      </mesh>
+    </>
+  )
+
+  const [ax, az] = point(a)
+  const [bx, bz] = point(b)
+  return (
+    <group>
+      {kind === 'garage' ? (
+        <mesh ref={panel} position={[mx, doorTop / 2, mz]} castShadow>
+          <boxGeometry args={horizontal ? [length, doorTop, 0.06] : [0.06, doorTop, length]} />
+          <meshStandardMaterial color={colour} />
+        </mesh>
       ) : (
-        <meshStandardMaterial color="#f5f0e6" />
+        <>
+          <group ref={(node) => void (hinges.current[0] = node)} position={[ax, 0, az]}>
+            {leaf(kind === 'double' ? length / 2 : length, 1)}
+          </group>
+          {kind === 'double' && (
+            <group ref={(node) => void (hinges.current[1] = node)} position={[bx, 0, bz]}>
+              {leaf(length / 2, -1)}
+            </group>
+          )}
+        </>
       )}
-    </mesh>
+      {wallHeight - doorTop > 0.01 && (
+        // The wall above the door.
+        <mesh position={[mx, (doorTop + wallHeight) / 2, mz]} castShadow>
+          <boxGeometry args={horizontal ? [length, wallHeight - doorTop, WALL_THICKNESS] : [WALL_THICKNESS, wallHeight - doorTop, length]} />
+          <meshStandardMaterial color="#f5f0e6" />
+        </mesh>
+      )}
+    </group>
   )
 }
 
@@ -820,7 +996,7 @@ function Stairs({ floor, shown, labels, onClick }: { floor: Floor; shown: boolea
 }
 
 type WalkerProps = {
-  colour: string
+  look: Appearance
   avatar: string
   visible: boolean
   position: React.RefObject<THREE.Vector3>
@@ -837,7 +1013,7 @@ type WalkerProps = {
 }
 
 function Walker({
-  colour,
+  look,
   avatar,
   visible,
   position,
@@ -967,26 +1143,7 @@ function Walker({
   return (
     <group ref={group} visible={visible}>
       <group ref={body}>
-        <mesh position={[0, 0.32, 0]} castShadow>
-          <capsuleGeometry args={[0.17, 0.3, 6, 12]} />
-          <meshStandardMaterial color={colour} />
-        </mesh>
-        <mesh position={[0, 0.78, 0]} castShadow>
-          <sphereGeometry args={[0.17, 20, 16]} />
-          <meshStandardMaterial color="#ffd7b5" />
-        </mesh>
-        <mesh position={[0.06, 0.81, 0.15]}>
-          <sphereGeometry args={[0.025, 8, 8]} />
-          <meshStandardMaterial color="#222" />
-        </mesh>
-        <mesh position={[-0.06, 0.81, 0.15]}>
-          <sphereGeometry args={[0.025, 8, 8]} />
-          <meshStandardMaterial color="#222" />
-        </mesh>
-        <mesh position={[0, 0.86, -0.02]} castShadow>
-          <sphereGeometry args={[0.18, 20, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color="#e8b04b" />
-        </mesh>
+        <Figure look={look} />
         <Label position={[0, 1.25, 0]}>
           <div className="avatar3d" hidden={!visible}>
             {avatar}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_APPEARANCE } from './appearance'
 import { emptyProgress, type AllProgress } from './players'
 import { clean, fromLegacy, merge, parseSave, toSaveCode, toSaveFile } from './save'
 
@@ -35,7 +36,7 @@ describe('save file and code', () => {
 describe('clean', () => {
   it('drops broken values', () => {
     const cleaned = clean({ sia: { position: 'moon', stars: { 'kitchen:words': 9, 'bad key': 1, 'office:read': 2 }, openRoom: 'landing' } })
-    expect(cleaned.sia).toEqual({ position: 'entrance', stars: { 'office:read': 2 }, openRoom: null, found: [], updatedAt: 0 })
+    expect(cleaned.sia).toEqual({ position: 'entrance', stars: { 'office:read': 2 }, openRoom: null, found: [], appearance: null, updatedAt: 0 })
     expect(cleaned.theo).toEqual(emptyProgress())
   })
 })
@@ -53,6 +54,24 @@ describe('merge', () => {
   it('keeps everything either device has found', () => {
     const merged = merge(progress({ theo: { found: ['car', 'bike'] } }), progress({ theo: { found: ['bike', 'fridge'] } }))
     expect(merged.theo.found.sort()).toEqual(['bike', 'car', 'fridge'])
+  })
+
+  it('reads a saved look and fixes unknown values', () => {
+    const look = clean({ sia: { appearance: { skin: '#a86e45', hair: '#b388ff', hairStyle: 'pigtails', shirt: 'rainbow', hat: 'crown' } } }).sia.appearance
+    expect(look).toEqual({ ...DEFAULT_APPEARANCE.sia, skin: '#a86e45', hair: '#b388ff', hairStyle: 'pigtails', hat: 'crown' })
+    expect(clean({ theo: { appearance: 'blue' } }).theo.appearance).toBeNull()
+  })
+
+  it('keeps the newest look, or the only one there is', () => {
+    const crown = { ...DEFAULT_APPEARANCE.sia, hat: 'crown' as const }
+    expect(merge(progress({ sia: { appearance: crown, updatedAt: 1 } }), progress({ sia: { updatedAt: 5 } })).sia.appearance).toEqual(crown)
+    const cap = { ...DEFAULT_APPEARANCE.sia, hat: 'cap' as const }
+    expect(merge(progress({ sia: { appearance: crown, updatedAt: 1 } }), progress({ sia: { appearance: cap, updatedAt: 5 } })).sia.appearance).toEqual(cap)
+  })
+
+  it('carries the look through a save code', () => {
+    const all = progress({ theo: { appearance: { ...DEFAULT_APPEARANCE.theo, hairStyle: 'bun' } } })
+    expect(parseSave(toSaveCode(all))?.theo.appearance?.hairStyle).toBe('bun')
   })
 
   it('drops unknown found ids', () => {

@@ -1,5 +1,6 @@
 // Saving progress: localStorage on this device, plus a save file or code to move it to another device.
 
+import { cleanAppearance, DEFAULT_APPEARANCE } from './appearance'
 import { ITEM_IDS } from './furniture'
 import { ROOMS, type RoomId } from './house'
 import { emptyProgress, PLAYERS, type AllProgress, type PlayerId, type Progress } from './players'
@@ -39,7 +40,7 @@ export function fromLegacy(legacy: unknown): Partial<AllProgress> {
     const match = legacy.find(
       (entry) => entry && typeof entry.name === 'string' && entry.name.trim().toLowerCase() === info.name.toLowerCase(),
     )
-    if (match) result[info.id] = { position: match.position, stars: match.stars, openRoom: null, found: [], updatedAt: Date.now() }
+    if (match) result[info.id] = { position: match.position, stars: match.stars, openRoom: null, found: [], appearance: null, updatedAt: Date.now() }
   }
   return result
 }
@@ -49,7 +50,7 @@ function isRoom(value: unknown): value is RoomId {
 }
 
 // Anything read from storage or a file is checked field by field, so a broken file cannot break the game.
-function cleanOne(value: unknown): Progress {
+function cleanOne(value: unknown, id: PlayerId): Progress {
   const base = emptyProgress()
   if (!value || typeof value !== 'object') return base
   const raw = value as Record<string, unknown>
@@ -64,13 +65,14 @@ function cleanOne(value: unknown): Progress {
     stars,
     openRoom: isRoom(raw.openRoom) && ROOMS[raw.openRoom].playable ? raw.openRoom : null,
     found: Array.isArray(raw.found) ? [...new Set(raw.found.filter((id): id is string => typeof id === 'string' && ITEM_IDS.has(id)))] : [],
+    appearance: cleanAppearance(raw.appearance, DEFAULT_APPEARANCE[id]),
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
   }
 }
 
 export function clean(value: unknown): AllProgress {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  return Object.fromEntries(IDS.map((id) => [id, cleanOne(raw[id])])) as AllProgress
+  return Object.fromEntries(IDS.map((id) => [id, cleanOne(raw[id], id)])) as AllProgress
 }
 
 // Combines two saves: the best stars from both, and the place from whichever was played last.
@@ -83,7 +85,8 @@ export function merge(a: AllProgress, b: AllProgress): AllProgress {
       const stars = { ...mine.stars }
       for (const [key, count] of Object.entries(theirs.stars)) stars[key] = Math.max(stars[key] ?? 0, count)
       const found = [...new Set([...mine.found, ...theirs.found])]
-      return [id, { ...newer, stars, found, updatedAt: Math.max(mine.updatedAt, theirs.updatedAt) }]
+      const appearance = newer.appearance ?? (newer === mine ? theirs : mine).appearance
+      return [id, { ...newer, stars, found, appearance, updatedAt: Math.max(mine.updatedAt, theirs.updatedAt) }]
     }),
   ) as AllProgress
 }
