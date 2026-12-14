@@ -5,4 +5,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: '/EnglishQuest/',
   plugins: [react()],
+  // The 3D house (three.js) is one lazily loaded chunk of about 1 MB.
+  build: { chunkSizeWarningLimit: 1100 },
 })

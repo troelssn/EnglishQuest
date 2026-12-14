@@ -1,0 +1,519 @@
+import { Html, OrbitControls } from '@react-three/drei'
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { createContext, useContext, useMemo, useRef, useState, type ComponentProps } from 'react'
+import * as THREE from 'three'
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { pathPoints, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
+import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
+import { roomName } from '../names'
+import { roomStars, type Player, type PlayerInfo } from '../players'
+
+type Props = {
+  player: Player
+  players: PlayerInfo[]
+  onMove: (room: RoomId) => void
+  onEnter: (room: RoomId) => void
+}
+
+const WALL_HEIGHT = 1.5
+const WALL_THICKNESS = 0.12
+const WALK_SPEED = 2.4 // metres per second
+const MAX_ROOM_STARS = 15
+const BODY_COLOURS: Record<string, string> = { sia: '#ec4899', theo: '#2f6fde' }
+
+// The HTML labels live in their own layer on top of the canvas. Putting them inside the canvas'
+// wrapper (drei's default) makes React fail with "removeChild" when the 3D view closes.
+const LabelLayer = createContext<React.RefObject<HTMLDivElement | null> | null>(null)
+
+function Label(props: ComponentProps<typeof Html>) {
+  const layer = useContext(LabelLayer)
+  return (
+    <Html
+      center
+      zIndexRange={[4, 0]}
+      className="label3d-wrap"
+      portal={(layer ?? undefined) as React.RefObject<HTMLElement> | undefined}
+      {...props}
+    />
+  )
+}
+
+type Walk = { points: Waypoint[]; target: RoomId }
+
+function worldOf(point: Waypoint): THREE.Vector3 {
+  const [x, z] = toWorld(point, point.floor)
+  return new THREE.Vector3(x, 0, z)
+}
+
+// Ignore taps that were really drags to turn the camera.
+function isTap(event: ThreeEvent<MouseEvent>) {
+  return event.delta < 8
+}
+
+export default function House3D({ player, players, onMove, onEnter }: Props) {
+  const start = ROOMS[player.position]
+  const [viewFloor, setViewFloor] = useState<Floor>(start.floor)
+  const [avatarFloor, setAvatarFloor] = useState<Floor>(start.floor)
+  const [walking, setWalking] = useState(false)
+  const walk = useRef<Walk | null>(null)
+  const avatarPosition = useRef(worldOf({ floor: start.floor, ...start.spot }))
+  const labelLayer = useRef<HTMLDivElement>(null)
+
+  function walkTo(target: RoomId) {
+    if (walk.current) return
+    if (target === player.position) {
+      if (ROOMS[target].playable) onEnter(target)
+      return
+    }
+    walk.current = { points: route(player.position, target), target }
+    setWalking(true)
+    setViewFloor(avatarFloor)
+  }
+
+  function changeFloor(floor: Floor) {
+    setAvatarFloor(floor)
+    setViewFloor(floor)
+  }
+
+  function arrived(target: RoomId) {
+    walk.current = null
+    setWalking(false)
+    onMove(target)
+    if (ROOMS[target].playable) onEnter(target)
+  }
+
+  return (
+    <section className="house house-3d" aria-label="Huset i 3D">
+      <div className="floor-tabs" role="tablist">
+        {([0, 1] as Floor[]).map((floor) => (
+          <button
+            key={floor}
+            type="button"
+            role="tab"
+            aria-selected={viewFloor === floor}
+            className={viewFloor === floor ? 'tab active' : 'tab'}
+            onClick={() => setViewFloor(floor)}
+            disabled={walking}
+          >
+            {floor === 0 ? '🏠 Stueetage' : '⬆️ 1. sal'}
+          </button>
+        ))}
+      </div>
+      <p className="muted map-help">
+        {walking ? 'På vej…' : 'Tryk på et gulv for at gå derhen. Træk for at dreje, knib eller rul for at zoome.'}
+      </p>
+      <div className="canvas-wrap">
+        <LabelLayer.Provider value={labelLayer}>
+        <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 11, 9], fov: 45 }}>
+          <color attach="background" args={['#d7ecff']} />
+          <ambientLight intensity={0.75} />
+          <directionalLight
+            position={[8, 16, 6]}
+            intensity={1.6}
+            castShadow
+            shadow-mapSize={[2048, 2048]}
+            shadow-camera-left={-14}
+            shadow-camera-right={14}
+            shadow-camera-top={14}
+            shadow-camera-bottom={-14}
+          />
+          {([0, 1] as Floor[]).map((floor) => (
+            <FloorScene
+              key={floor}
+              floor={floor}
+              shown={floor === viewFloor}
+              player={player}
+              players={players}
+              onRoom={(room) => walkTo(room)}
+              onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom')}
+            />
+          ))}
+          <Walker
+            colour={BODY_COLOURS[player.id] ?? '#2f6fde'}
+            avatar={player.avatar}
+            visible={avatarFloor === viewFloor}
+            position={avatarPosition}
+            walk={walk}
+            onFloor={changeFloor}
+            onArrive={arrived}
+          />
+          <CameraRig target={avatarPosition} />
+        </Canvas>
+        </LabelLayer.Provider>
+        <div ref={labelLayer} className="label-layer" />
+      </div>
+    </section>
+  )
+}
+
+type FloorSceneProps = {
+  floor: Floor
+  // Both floors stay mounted (removing the HTML labels on the fly upsets React); only one is shown.
+  shown: boolean
+  player: Player
+  players: PlayerInfo[]
+  onRoom: (room: RoomId) => void
+  onStairs: () => void
+}
+
+function FloorScene({ floor, shown, player, players, onRoom, onStairs }: FloorSceneProps) {
+  const rooms = useMemo(() => (Object.values(ROOMS) as Room[]).filter((room) => room.floor === floor && room.shape), [floor])
+  const walls = useMemo(() => wallsOn(floor), [floor])
+  const doors = useMemo(() => DOORS.filter((door) => !door.kind && ROOMS[door.a].floor === floor), [floor])
+
+  return (
+    <group visible={shown}>
+      {floor === 0 ? <Grass shown={shown} /> : <Attic shown={shown} />}
+      {rooms.map((room) => (
+        <RoomFloor
+          key={room.id}
+          room={room}
+          name={roomName(room, players)}
+          stars={room.playable ? roomStars(player, room.id) : null}
+          here={player.position === room.id}
+          shown={shown}
+          onClick={() => onRoom(room.id)}
+        />
+      ))}
+      {walls.map((wall, index) => (
+        <WallPiece key={index} wall={wall} floor={floor} />
+      ))}
+      {doors.map((door, index) => {
+        const [x1, z1] = toWorld(door.from, floor)
+        const [x2, z2] = toWorld(door.to, floor)
+        const horizontal = door.from.y === door.to.y
+        return (
+          <mesh key={index} position={[(x1 + x2) / 2, 0.015, (z1 + z2) / 2]} receiveShadow>
+            <boxGeometry args={horizontal ? [Math.abs(x2 - x1), 0.03, 0.2] : [0.2, 0.03, Math.abs(z2 - z1)]} />
+            <meshStandardMaterial color="#b07a3a" />
+          </mesh>
+        )
+      })}
+      <Stairs floor={floor} shown={shown} onClick={onStairs} />
+    </group>
+  )
+}
+
+function Grass({ shown }: { shown: boolean }) {
+  return (
+    <>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow>
+        <planeGeometry args={[60, 60]} />
+        <meshStandardMaterial color="#a9d98b" />
+      </mesh>
+      <OutsideLabel point={{ x: 560, y: 90 }} text="🌳 Haven" shown={shown} />
+      <OutsideLabel point={{ x: 470, y: 535 }} text="🌷 Indkørslen" shown={shown} />
+    </>
+  )
+}
+
+function Attic({ shown }: { shown: boolean }) {
+  const [x1, z1] = toWorld({ x: 20, y: 170 }, 1)
+  const [x2, z2] = toWorld({ x: 310, y: 440 }, 1)
+  return (
+    <>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow>
+        <planeGeometry args={[60, 60]} />
+        <meshStandardMaterial color="#c9d3dc" />
+      </mesh>
+      <mesh position={[(x1 + x2) / 2, 0.3, (z1 + z2) / 2]} castShadow receiveShadow>
+        <boxGeometry args={[x2 - x1, 0.6, z2 - z1]} />
+        <meshStandardMaterial color="#9aa5ae" />
+      </mesh>
+      <Label position={[(x1 + x2) / 2, 0.7, (z1 + z2) / 2]}>
+        <div className="label3d outside" hidden={!shown}>
+          Loft
+        </div>
+      </Label>
+    </>
+  )
+}
+
+function OutsideLabel({ point, text, shown }: { point: { x: number; y: number }; text: string; shown: boolean }) {
+  const [x, z] = toWorld(point, 0)
+  return (
+    <Label position={[x, 0.1, z]}>
+      <div className="label3d outside" hidden={!shown}>
+        {text}
+      </div>
+    </Label>
+  )
+}
+
+type RoomFloorProps = { room: Room; name: string; stars: number | null; here: boolean; shown: boolean; onClick: () => void }
+
+function RoomFloor({ room, name, stars, here, shown, onClick }: RoomFloorProps) {
+  const [hover, setHover] = useState(false)
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape()
+    pathPoints(room.shape!).forEach((point, index) => {
+      const [x, z] = toWorld(point, room.floor)
+      // The shape is drawn in the x/y plane and then laid flat, which turns y into -z.
+      if (index === 0) shape.moveTo(x, -z)
+      else shape.lineTo(x, -z)
+    })
+    const flat = new THREE.ShapeGeometry(shape)
+    flat.rotateX(-Math.PI / 2)
+    return flat
+  }, [room])
+  const colour = useMemo(() => {
+    const base = new THREE.Color(room.fill ?? '#ffffff')
+    return hover ? base.clone().offsetHSL(0, 0, 0.05) : base
+  }, [room.fill, hover])
+  const label = room.label ? toWorld(room.label, room.floor) : null
+
+  return (
+    <group>
+      <mesh
+        geometry={geometry}
+        position={[0, 0.005, 0]}
+        receiveShadow
+        onClick={(event) => {
+          if (!shown || !isTap(event)) return
+          event.stopPropagation()
+          onClick()
+        }}
+        onPointerOver={(event) => {
+          if (!shown) return
+          event.stopPropagation()
+          setHover(true)
+          document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          setHover(false)
+          document.body.style.cursor = ''
+        }}
+      >
+        <meshStandardMaterial color={colour} emissive={here ? '#ffffff' : '#000000'} emissiveIntensity={here ? 0.08 : 0} />
+      </mesh>
+      {label && (
+        <Label position={[label[0], 0.05, label[1] + 0.2]}>
+          <div
+            className={room.compact ? 'label3d compact clickable' : 'label3d clickable'}
+            role="button"
+            tabIndex={0}
+            aria-label={name}
+            hidden={!shown}
+            onClick={onClick}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onClick()
+              }
+            }}
+          >
+            <span className="label3d-emoji">{room.emoji}</span>
+            <strong>{room.compact && room.short ? room.short : name}</strong>
+            {!room.compact && <em>{room.en}</em>}
+            {stars !== null && (
+              <span className="label3d-stars">
+                ★ {stars}/{MAX_ROOM_STARS}
+              </span>
+            )}
+          </div>
+        </Label>
+      )}
+    </group>
+  )
+}
+
+function WallPiece({ wall, floor }: { wall: Wall; floor: Floor }) {
+  const [x1, z1] = toWorld(wall.from, floor)
+  const [x2, z2] = toWorld(wall.to, floor)
+  const horizontal = wall.from.y === wall.to.y
+  const length = horizontal ? Math.abs(x2 - x1) : Math.abs(z2 - z1)
+  // Overlap the corners a little so walls meet without gaps.
+  const size: [number, number, number] = horizontal
+    ? [length + WALL_THICKNESS, WALL_HEIGHT, WALL_THICKNESS]
+    : [WALL_THICKNESS, WALL_HEIGHT, length + WALL_THICKNESS]
+  return (
+    <mesh position={[(x1 + x2) / 2, WALL_HEIGHT / 2, (z1 + z2) / 2]} castShadow={!wall.glass} receiveShadow>
+      <boxGeometry args={size} />
+      {wall.glass ? (
+        <meshStandardMaterial color="#bfe6ff" transparent opacity={0.35} />
+      ) : (
+        <meshStandardMaterial color="#f5f0e6" />
+      )}
+    </mesh>
+  )
+}
+
+function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onClick: () => void }) {
+  const box = floor === 0 ? { x: 340, y: 304, w: 140, h: 36 } : { x: 316, y: 286, w: 100, h: 38 }
+  const steps = Math.round(box.w / 14)
+  const stepWidth = box.w / steps / UNITS_PER_METRE
+  const [startX, startZ] = toWorld({ x: box.x, y: box.y }, floor)
+  const depth = box.h / UNITS_PER_METRE
+  const handlers = {
+    onClick: (event: ThreeEvent<MouseEvent>) => {
+      if (!shown || !isTap(event)) return
+      event.stopPropagation()
+      onClick()
+    },
+    onPointerOver: () => {
+      if (shown) document.body.style.cursor = 'pointer'
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = ''
+    },
+  }
+  return (
+    <group {...handlers}>
+      {Array.from({ length: steps }, (_, index) => {
+        // Downstairs the steps rise towards the west end; upstairs they go down into a dark opening.
+        const height = floor === 0 ? 0.08 + (steps - index) * 0.12 : 0.04
+        return (
+          <mesh
+            key={index}
+            position={[startX + stepWidth * (index + 0.5), height / 2, startZ + depth / 2]}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[stepWidth * 0.96, height, depth]} />
+            <meshStandardMaterial color={floor === 0 ? '#c8a27a' : index % 2 ? '#5c4a3a' : '#6b5745'} />
+          </mesh>
+        )
+      })}
+      <Label
+        position={[startX + (floor === 0 ? box.w * 0.75 : box.w * 0.5) / UNITS_PER_METRE, 0.4, startZ + depth + 0.15]}
+      >
+        <div
+          className="label3d outside clickable"
+          role="button"
+          tabIndex={0}
+          hidden={!shown}
+          onClick={onClick}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onClick()
+            }
+          }}
+        >
+          {floor === 0 ? '⬆️ Trappe op' : '⬇️ Trappe ned'}
+        </div>
+      </Label>
+    </group>
+  )
+}
+
+type WalkerProps = {
+  colour: string
+  avatar: string
+  visible: boolean
+  position: React.RefObject<THREE.Vector3>
+  walk: React.RefObject<Walk | null>
+  onFloor: (floor: Floor) => void
+  onArrive: (room: RoomId) => void
+}
+
+function Walker({ colour, avatar, visible, position, walk, onFloor, onArrive }: WalkerProps) {
+  const group = useRef<THREE.Group>(null)
+  const body = useRef<THREE.Group>(null)
+  const floor = useRef<Floor | null>(null)
+  // Which walk we are on and how far along it, kept here so the walk itself is never changed.
+  const progress = useRef<{ walk: Walk | null; index: number }>({ walk: null, index: 1 })
+
+  useFrame((state, delta) => {
+    const current = walk.current
+    const here = position.current
+    let moving = false
+    if (current && progress.current.walk !== current) progress.current = { walk: current, index: 1 }
+    if (current) {
+      const point = current.points[progress.current.index]
+      if (floor.current === null) floor.current = current.points[0].floor
+      if (point.floor !== floor.current) {
+        // Up or down the stairs: appear on the other floor.
+        floor.current = point.floor
+        here.copy(worldOf(point))
+        onFloor(point.floor)
+        progress.current.index++
+      } else {
+        const goal = worldOf(point)
+        const step = WALK_SPEED * Math.min(delta, 0.05)
+        const distance = here.distanceTo(goal)
+        if (distance <= step) {
+          here.copy(goal)
+          progress.current.index++
+        } else {
+          const direction = goal.clone().sub(here).normalize()
+          here.addScaledVector(direction, step)
+          if (group.current) group.current.rotation.y = Math.atan2(direction.x, direction.z)
+          moving = true
+        }
+      }
+      if (progress.current.index >= current.points.length) {
+        floor.current = null
+        onArrive(current.target)
+      }
+    }
+    if (group.current) group.current.position.copy(here)
+    if (body.current) body.current.position.y = moving ? Math.abs(Math.sin(state.clock.elapsedTime * 10)) * 0.06 : 0
+  })
+
+  return (
+    <group ref={group} visible={visible}>
+      <group ref={body}>
+        <mesh position={[0, 0.32, 0]} castShadow>
+          <capsuleGeometry args={[0.17, 0.3, 6, 12]} />
+          <meshStandardMaterial color={colour} />
+        </mesh>
+        <mesh position={[0, 0.78, 0]} castShadow>
+          <sphereGeometry args={[0.17, 20, 16]} />
+          <meshStandardMaterial color="#ffd7b5" />
+        </mesh>
+        <mesh position={[0.06, 0.81, 0.15]}>
+          <sphereGeometry args={[0.025, 8, 8]} />
+          <meshStandardMaterial color="#222" />
+        </mesh>
+        <mesh position={[-0.06, 0.81, 0.15]}>
+          <sphereGeometry args={[0.025, 8, 8]} />
+          <meshStandardMaterial color="#222" />
+        </mesh>
+        <mesh position={[0, 0.86, -0.02]} castShadow>
+          <sphereGeometry args={[0.18, 20, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshStandardMaterial color="#e8b04b" />
+        </mesh>
+        <Label position={[0, 1.25, 0]}>
+          <div className="avatar3d" hidden={!visible}>
+            {avatar}
+          </div>
+        </Label>
+      </group>
+    </group>
+  )
+}
+
+// Keeps the camera's view centred on the avatar while the player can still turn and zoom.
+function CameraRig({ target }: { target: React.RefObject<THREE.Vector3> }) {
+  const controls = useRef<OrbitControlsImpl>(null)
+  const camera = useThree((state) => state.camera)
+  const first = useRef(true)
+
+  useFrame(() => {
+    const orbit = controls.current
+    if (!orbit) return
+    const goal = target.current.clone().setY(0.5)
+    if (first.current) {
+      camera.position.set(goal.x, goal.y + 9, goal.z + 7)
+      orbit.target.copy(goal)
+      first.current = false
+    }
+    const shift = goal.sub(orbit.target).multiplyScalar(0.12)
+    orbit.target.add(shift)
+    camera.position.add(shift)
+    orbit.update()
+  })
+
+  return (
+    <OrbitControls
+      ref={controls}
+      enablePan={false}
+      minDistance={4}
+      maxDistance={20}
+      minPolarAngle={0.35}
+      maxPolarAngle={1.15}
+      enableDamping
+    />
+  )
+}
