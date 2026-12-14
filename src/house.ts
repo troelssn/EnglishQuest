@@ -147,7 +147,8 @@ export const DOORS: Door[] = [
   },
   {
     a: 'playroom', b: 'landing', kind: 'stairs', from: { x: 410, y: 322 }, to: { x: 410, y: 322 },
-    via: [{ floor: 0, x: 345, y: 322 }, { floor: 1, x: 330, y: 305 }],
+    // The bottom step faces the living room (west); the stairs climb east to the landing.
+    via: [{ floor: 0, x: 345, y: 322 }, { floor: 0, x: 470, y: 322 }, { floor: 1, x: 445, y: 305 }],
   },
   { a: 'bedroom', b: 'landing', from: { x: 430, y: 280 }, to: { x: 470, y: 280 } },
   { a: 'kidRoomUp', b: 'landing', from: { x: 430, y: 330 }, to: { x: 470, y: 330 } },

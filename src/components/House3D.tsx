@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, STAIRS_DOWN, STAIRS_UP } from '../collision'
+import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, stairHeight, STAIR_STEPS, STAIRS_BOX, STAIRS_DOWN, STAIRS_UP } from '../collision'
 import { ITEMS, type Item } from '../furniture'
 import { fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
 import { DOORS, ROOMS, route, type Floor, type Room, type RoomId, type Waypoint } from '../house'
@@ -537,8 +537,11 @@ function WallPiece({ wall, floor }: { wall: Wall; floor: Floor }) {
 }
 
 function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onClick: () => void }) {
-  const box = floor === 0 ? { x: 340, y: 304, w: 140, h: 36 } : { x: 316, y: 286, w: 100, h: 38 }
-  const steps = Math.round(box.w / 14)
+  const box =
+    floor === 0
+      ? { x: STAIRS_BOX.x1, y: STAIRS_BOX.y1, w: STAIRS_BOX.x2 - STAIRS_BOX.x1, h: STAIRS_BOX.y2 - STAIRS_BOX.y1 }
+      : { x: 336, y: 286, w: 100, h: 38 }
+  const steps = floor === 0 ? STAIR_STEPS : Math.round(box.w / 14)
   const stepWidth = box.w / steps / UNITS_PER_METRE
   const [startX, startZ] = toWorld({ x: box.x, y: box.y }, floor)
   const depth = box.h / UNITS_PER_METRE
@@ -558,8 +561,10 @@ function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onCli
   return (
     <group {...handlers}>
       {Array.from({ length: steps }, (_, index) => {
-        // Downstairs the steps rise towards the west end; upstairs they go down into a dark opening.
-        const height = floor === 0 ? 0.08 + (steps - index) * 0.12 : 0.04
+        // Downstairs the steps rise from the living-room end (west) towards the east; upstairs they go
+        // down into a dark opening.
+        const height =
+          floor === 0 ? stairHeight({ x: box.x + (index + 0.5) * (box.w / steps), y: box.y + box.h / 2 }) : 0.04
         return (
           <mesh
             key={index}
@@ -573,7 +578,7 @@ function Stairs({ floor, shown, onClick }: { floor: Floor; shown: boolean; onCli
         )
       })}
       <Label
-        position={[startX + (floor === 0 ? box.w * 0.75 : box.w * 0.5) / UNITS_PER_METRE, 0.4, startZ + depth + 0.15]}
+        position={[startX + (floor === 0 ? box.w * 0.15 : box.w * 0.5) / UNITS_PER_METRE, 0.4, startZ + depth + 0.15]}
       >
         <div
           className="label3d outside clickable"
@@ -682,9 +687,10 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
       }
       here.set(wx, 0, wz)
 
-      // Stepping onto the top end of the stairs changes floor.
+      // Walking east off the top step goes upstairs; walking west into the opening upstairs goes down.
       const stairs = onFloorNow === 0 ? STAIRS_UP : STAIRS_DOWN
-      const onStairs = inRect(next, stairs)
+      const heading = onFloorNow === 0 ? move.x > 0 : move.x < 0
+      const onStairs = inRect(next, stairs) && heading
       if (onStairs && stairsArmed.current) {
         stairsArmed.current = false
         const otherFloor: Floor = onFloorNow === 0 ? 1 : 0
@@ -704,7 +710,11 @@ function Walker({ colour, avatar, visible, position, floor, room, walk, readInpu
       }
     }
 
-    if (group.current) group.current.position.copy(here)
+    if (group.current) {
+      group.current.position.copy(here)
+      // Climb the steps on the ground floor.
+      if (floor.current === 0) group.current.position.y = stairHeight(fromWorld(here.x, here.z, 0))
+    }
     if (body.current) body.current.position.y = moving ? Math.abs(Math.sin(state.clock.elapsedTime * 10)) * 0.06 : 0
   })
 

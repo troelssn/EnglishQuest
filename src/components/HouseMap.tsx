@@ -209,7 +209,8 @@ function RoomLabel({ room, name, stars }: { room: Room; name: string; stars: num
 }
 
 function Stairs({ floor, onClick }: { floor: Floor; onClick: () => void }) {
-  const box = floor === 0 ? { x: 340, y: 304, w: 140, h: 36 } : { x: 316, y: 286, w: 100, h: 38 }
+  // Downstairs the bottom step is at the living-room (west) end; upstairs the opening is above the top half.
+  const box = floor === 0 ? { x: 340, y: 304, w: 140, h: 36 } : { x: 336, y: 286, w: 100, h: 38 }
   const steps = Math.round(box.w / 14)
   return (
     <g
@@ -229,7 +230,11 @@ function Stairs({ floor, onClick }: { floor: Floor; onClick: () => void }) {
       {Array.from({ length: steps - 1 }, (_, index) => (
         <line key={index} x1={box.x + (index + 1) * 14} y1={box.y} x2={box.x + (index + 1) * 14} y2={box.y + box.h} />
       ))}
-      <text x={floor === 0 ? box.x + box.w / 2 : 465} y={floor === 0 ? box.y + box.h + 16 : 310}>
+      {floor === 0 && (
+        // The direction of climbing: from the bottom step in the west up to the east.
+        <path className="stairs-arrow" d={`M${box.x + 12} ${box.y + box.h / 2} H${box.x + box.w - 16} m-8 -6 l8 6 l-8 6`} />
+      )}
+      <text x={box.x + box.w / 2} y={floor === 0 ? box.y + box.h + 16 : box.y + box.h / 2 + 5}>
         {floor === 0 ? '⬆️ Trappe op' : '⬇️ Trappe ned'}
       </text>
     </g>
