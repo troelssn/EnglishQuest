@@ -150,11 +150,19 @@ export const DOORS: Door[] = [
   {
     a: 'playroom', b: 'landing', kind: 'stairs', from: { x: 410, y: 322 }, to: { x: 410, y: 322 },
     // The bottom step faces the living room (west); the stairs climb east to the landing.
-    via: [{ floor: 0, x: 345, y: 322 }, { floor: 0, x: 470, y: 322 }, { floor: 1, x: 445, y: 305 }],
+    via: [{ floor: 0, x: 345, y: 322 }, { floor: 0, x: 430, y: 322 }, { floor: 1, x: 412, y: 305 }],
   },
   { a: 'bedroom', b: 'landing', from: { x: 430, y: 280 }, to: { x: 470, y: 280 } },
   { a: 'kidRoomUp', b: 'landing', from: { x: 430, y: 330 }, to: { x: 470, y: 330 } },
 ]
+
+// Rooms you walk through to get to the others. Doors open away from them (and from outdoors), into the rooms.
+const HALLS: RoomId[] = ['playroom', 'landing']
+
+export function doorOpensInto(door: Door): RoomId {
+  if (ROOMS[door.b].outside || HALLS.includes(door.b)) return door.a
+  return door.b
+}
 
 function doorMiddle(door: Door): Point {
   return { x: (door.from.x + door.to.x) / 2, y: (door.from.y + door.to.y) / 2 }

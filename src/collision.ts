@@ -26,6 +26,7 @@ export function obstacles(floor: Floor): Rect[] {
     x2: Math.max(wall.from.x, wall.to.x) + WALL_HALF,
     y2: Math.max(wall.from.y, wall.to.y) + WALL_HALF,
   }))
+  if (floor === 0) rects.push(STAIRS_RAIL)
   for (const item of ITEMS) {
     if (ROOMS[item.room].floor !== floor) continue
     rects.push({ x1: item.x - item.w / 2, y1: item.y - item.d / 2, x2: item.x + item.w / 2, y2: item.y + item.d / 2 })
@@ -81,8 +82,9 @@ function nudge(from: Point, dx: number, dy: number, floor: Floor): Point | null 
 
 // The stairs on the ground floor. The bottom step is at the west end, next to the living room,
 // and they climb east. Upstairs, the opening in the landing floor sits above the top half.
-export const STAIRS_BOX: Rect = { x1: 340, y1: 304, x2: 480, y2: 340 }
-export const STAIR_STEPS = 10
+// They stop a metre short of the office door, so there is room to walk past the top.
+export const STAIRS_BOX: Rect = { x1: 340, y1: 304, x2: 440, y2: 340 }
+export const STAIR_STEPS = 8
 const STEP_RISE = 0.12 // metres
 
 // The height of the step under a ground-floor point, or 0 off the stairs.
@@ -95,10 +97,13 @@ export function stairHeight(point: Point): number {
 
 // Walking east off the top step takes the player upstairs; walking west into the opening upstairs
 // takes them back down onto the top step.
-export const STAIRS_UP: Rect = { x1: 452, y1: 306, x2: 482, y2: 338 }
-export const STAIRS_DOWN: Rect = { x1: 404, y1: 288, x2: 432, y2: 322 }
-export const ARRIVE_UPSTAIRS: Point = { x: 452, y: 305 }
-export const ARRIVE_DOWNSTAIRS: Point = { x: 440, y: 322 }
+export const STAIRS_UP: Rect = { x1: 418, y1: 306, x2: 442, y2: 338 }
+export const STAIRS_DOWN: Rect = { x1: 368, y1: 288, x2: 394, y2: 322 }
+export const ARRIVE_UPSTAIRS: Point = { x: 412, y: 305 }
+export const ARRIVE_DOWNSTAIRS: Point = { x: 405, y: 322 }
+// The railing along the open (south) side of the stairs. The bottom step is left open to step onto,
+// so the only way up is along the steps, not by walking past the top.
+export const STAIRS_RAIL: Rect = { x1: 365, y1: 339, x2: 442, y2: 343 }
 
 export function inRect(point: Point, rect: Rect) {
   return point.x >= rect.x1 && point.x <= rect.x2 && point.y >= rect.y1 && point.y <= rect.y2

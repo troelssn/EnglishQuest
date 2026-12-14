@@ -127,7 +127,8 @@ export function HouseMap({ player, players, onMove, onEnter }: Props) {
             name={roomName(room, players)}
             stars={room.playable ? roomStars(player, room.id) : null}
             here={player.position === room.id && !walking}
-            onClick={() => walkTo(room.id)}
+            onWalk={() => walkTo(room.id, false)}
+            onOpen={() => walkTo(room.id, true)}
           />
         ))}
 
@@ -161,25 +162,46 @@ export function HouseMap({ player, players, onMove, onEnter }: Props) {
   )
 }
 
-type RoomShapeProps = { room: Room; name: string; stars: number | null; here: boolean; onClick: () => void }
+type RoomShapeProps = { room: Room; name: string; stars: number | null; here: boolean; onWalk: () => void; onOpen: () => void }
 
-function RoomShape({ room, name, stars, here, onClick }: RoomShapeProps) {
+// Tapping the floor only walks there; tapping the room's name walks there and opens its games.
+function RoomShape({ room, name, stars, here, onWalk, onOpen }: RoomShapeProps) {
+  const open = room.playable ? onOpen : onWalk
   return (
     <g
       className={`room${room.outside ? ' outside' : ''}${here ? ' here' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${name}${stars !== null ? `, ${stars} stjerner` : ''}`}
-      onClick={onClick}
+      onClick={onWalk}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          onClick()
+          open()
         }
       }}
     >
       <path d={room.shape} fill={room.fill} />
-      {room.label && <RoomLabel room={room} name={name} stars={stars} />}
+      {room.label && (
+        <g
+          className={room.playable ? 'room-label playable' : 'room-label'}
+          onClick={(event) => {
+            event.stopPropagation()
+            open()
+          }}
+        >
+          {/* A larger, invisible area around the name, so it is easy to hit with a finger. */}
+          <rect
+            className="room-label-hit"
+            x={room.label.x - (room.compact ? 26 : 50)}
+            y={room.label.y - 22}
+            width={room.compact ? 52 : 100}
+            height={room.compact ? 66 : 86}
+            rx={12}
+          />
+          <RoomLabel room={room} name={name} stars={stars} />
+        </g>
+      )}
     </g>
   )
 }
@@ -211,7 +233,7 @@ function RoomLabel({ room, name, stars }: { room: Room; name: string; stars: num
 
 function Stairs({ floor, onClick }: { floor: Floor; onClick: () => void }) {
   // Downstairs the bottom step is at the living-room (west) end; upstairs the opening is above the top half.
-  const box = floor === 0 ? { x: 340, y: 304, w: 140, h: 36 } : { x: 336, y: 286, w: 100, h: 38 }
+  const box = floor === 0 ? { x: 340, y: 304, w: 100, h: 36 } : { x: 316, y: 286, w: 80, h: 38 }
   const steps = Math.round(box.w / 14)
   return (
     <g
