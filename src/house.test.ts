@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DOORS, PLAYABLE_ROOMS, ROOMS, route, type RoomId } from './house'
+import { DOORS, doorOpensInto, PLAYABLE_ROOMS, ROOMS, route, type RoomId } from './house'
 
 const ALL = Object.keys(ROOMS) as RoomId[]
 
@@ -48,4 +48,21 @@ describe('route', () => {
 it('lists the playable rooms', () => {
   expect(PLAYABLE_ROOMS).toHaveLength(13)
   expect(PLAYABLE_ROOMS).not.toContain('landing')
+})
+
+describe('doors', () => {
+  const find = (a: RoomId, b: RoomId) => DOORS.find((door) => (door.a === a && door.b === b) || (door.a === b && door.b === a))!
+
+  it('open into the rooms, not into the playroom or the landing', () => {
+    expect(doorOpensInto(find('office', 'playroom'))).toBe('office')
+    expect(doorOpensInto(find('kidRoomDown', 'playroom'))).toBe('kidRoomDown')
+    expect(doorOpensInto(find('bathroom', 'playroom'))).toBe('bathroom')
+    expect(doorOpensInto(find('bedroom', 'landing'))).toBe('bedroom')
+    expect(doorOpensInto(find('kidRoomUp', 'landing'))).toBe('kidRoomUp')
+  })
+
+  it('open in from outside', () => {
+    expect(doorOpensInto(find('entrance', 'frontSouth'))).toBe('entrance')
+    expect(doorOpensInto(find('utility', 'gardenNorth'))).toBe('utility')
+  })
 })

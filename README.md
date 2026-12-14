@@ -8,7 +8,7 @@ Et engelsk-læringsspil for danske børn, der er begyndere i engelsk. Spilleren 
 
 1. Vælg, om det er Sia (niveau 1) eller Theo (niveau 2), der spiller. Sværhedsgraden følger spilleren, og hver har sit eget værelse på kortet.
    Med **🎨 Min figur** vælger barnet sin figurs udseende i 3D-huset: hud, frisure, hårfarve, trøje, bukser og noget på hovedet (kasket, krone, sløjfe, høretelefoner). Hvert valg bliver sagt på engelsk ("purple hair", "a crown"), og figuren gemmes med resten.
-2. Tryk på et rum på kortet. Figuren går derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen.
+2. Tryk på gulvet i et rum, så går figuren derhen gennem dørene, op ad trappen eller ud af hoveddøren til garagen. Spillene åbner kun, når man trykker på rummets navn (fx **Stue**) eller på **▶ Øvelser i …**, ikke bare fordi man går ind i et rum.
    Med knappen **🧊 3D-hus** kan man i stedet gå rundt i et 3D-hus. **🗺️ 2D-kort** skifter tilbage. I 3D-huset:
    - Man går frit rundt med joysticket nederst til venstre eller med piletasterne/WASD. Man kan ikke gå gennem vægge, og man skifter etage ved at gå op eller ned ad trappen.
    - Man kan også trykke på et rum for at gå derhen.

@@ -384,6 +384,19 @@ button:disabled {
   stroke-width: 5;
 }
 
+.room-label-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.room-label.playable {
+  cursor: pointer;
+}
+
+.room-label.playable:hover .room-label-hit {
+  fill: rgb(255 255 255 / 0.45);
+}
+
 .room text {
   text-anchor: middle;
   pointer-events: none;

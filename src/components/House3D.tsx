@@ -3,11 +3,22 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { ARRIVE_DOWNSTAIRS, ARRIVE_UPSTAIRS, inRect, slide, stairHeight, STAIR_STEPS, STAIRS_BOX, STAIRS_DOWN, STAIRS_UP } from '../collision'
+import {
+  ARRIVE_DOWNSTAIRS,
+  ARRIVE_UPSTAIRS,
+  inRect,
+  slide,
+  stairHeight,
+  STAIR_STEPS,
+  STAIRS_BOX,
+  STAIRS_DOWN,
+  STAIRS_RAIL,
+  STAIRS_UP,
+} from '../collision'
 import { ITEMS, type Item } from '../furniture'
 import { hintAfter, huntPhrase, huntStars, huntTargets, isMatch, type Hint } from '../hunt'
 import { ATTIC, fromWorld, pathPoints, roomAt, toWorld, UNITS_PER_METRE, wallsOn, type Wall } from '../geometry'
-import { DOORS, ROOMS, route, type Door, type Floor, type Room, type RoomId, type Waypoint } from '../house'
+import { DOORS, doorOpensInto, ROOMS, route, type Door, type Floor, type Room, type RoomId, type Waypoint } from '../house'
 import { roomName } from '../names'
 import { appearanceOf, type Appearance } from '../appearance'
 import { roomStars, type Player, type PlayerInfo } from '../players'
@@ -320,7 +331,7 @@ export default function House3D({ player, players, onMove, onEnter, paused, onFi
                 avatarFloor={floorRef}
                 player={player}
                 players={players}
-                onRoom={(room) => walkTo(room)}
+                onRoom={(room, open) => walkTo(room, open)}
                 onStairs={() => walkTo(floor === 0 ? 'landing' : 'playroom', false)}
                 onItem={tapItem}
                 hinted={hunt && hunt.index < hunt.targets.length && hintAfter(hunt.misses) === 'room' ? hunt.targets[hunt.index].en : null}
@@ -470,7 +481,8 @@ type FloorSceneProps = {
   labels: boolean
   player: Player
   players: PlayerInfo[]
-  onRoom: (room: RoomId) => void
+  // open: whether to open the room's games when the player gets there (only from its name).
+  onRoom: (room: RoomId, open: boolean) => void
   onStairs: () => void
   onItem: (item: Item) => void
   // In "Find it!", after a few wrong taps the things with this word light up.
@@ -498,7 +510,8 @@ function FloorScene({ floor, shown, labels, player, players, onRoom, onStairs, o
           here={player.position === room.id}
           shown={shown}
           labels={labels}
-          onClick={() => onRoom(room.id)}
+          onWalk={() => onRoom(room.id, false)}
+          onOpen={() => onRoom(room.id, room.playable)}
         />
       ))}
       {walls.map((wall, index) => (
@@ -582,9 +595,19 @@ function OutsideLabel({ point, text, shown }: { point: { x: number; y: number };
   )
 }
 
-type RoomFloorProps = { room: Room; name: string; stars: number | null; here: boolean; shown: boolean; labels: boolean; onClick: () => void }
+type RoomFloorProps = {
+  room: Room
+  name: string
+  stars: number | null
+  here: boolean
+  shown: boolean
+  labels: boolean
+  // Tapping the floor walks there; tapping the name walks there and opens the games.
+  onWalk: () => void
+  onOpen: () => void
+}
 
-function RoomFloor({ room, name, stars, here, shown, labels, onClick }: RoomFloorProps) {
+function RoomFloor({ room, name, stars, here, shown, labels, onWalk, onOpen }: RoomFloorProps) {
   const [hover, setHover] = useState(false)
   const geometry = useMemo(() => {
     const shape = new THREE.Shape()
@@ -613,7 +636,7 @@ function RoomFloor({ room, name, stars, here, shown, labels, onClick }: RoomFloo
         onClick={(event) => {
           if (!shown || !isTap(event)) return
           event.stopPropagation()
-          onClick()
+          onWalk()
         }}
         onPointerOver={(event) => {
           if (!shown) return
@@ -642,11 +665,11 @@ function RoomFloor({ room, name, stars, here, shown, labels, onClick }: RoomFloo
             tabIndex={0}
             aria-label={name}
             hidden={!shown || !labels}
-            onClick={onClick}
+            onClick={onOpen}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
-                onClick()
+                onOpen()
               }
             }}
           >
@@ -854,8 +877,7 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
   const point = (along: number) => toWorld(horizontal ? { x: along, y: at } : { x: at, y: along }, floor)
   const [mx, mz] = point((a + b) / 2)
 
-  // Swing into the indoor room (or into room b when both are indoors).
-  const inside = ROOMS[door.b].outside ? ROOMS[door.a] : ROOMS[door.b]
+  const inside = ROOMS[doorOpensInto(door)]
   const side = Math.sign((horizontal ? inside.spot.y - at : inside.spot.x - at) || 1)
   const kind = door.label === 'Garageport' ? 'garage' : 'single'
   const colour = door.label === 'Hoveddør' ? '#2f5d50' : kind === 'garage' ? '#d5d8dc' : '#faf6ee'
@@ -923,11 +945,40 @@ function DoorLeaves({ door, floor, wallHeight, avatar, avatarFloor }: DoorLeaves
   )
 }
 
+// A wooden railing along the open side of the stairs, with a handrail that follows the steps.
+function Railing() {
+  const [x1, z] = toWorld({ x: STAIRS_RAIL.x1, y: (STAIRS_RAIL.y1 + STAIRS_RAIL.y2) / 2 }, 0)
+  const [x2] = toWorld({ x: STAIRS_RAIL.x2, y: 0 }, 0)
+  const posts = 6
+  const heightAt = (x: number) => stairHeight(fromWorld(x, z - 0.1, 0)) + 0.85
+  const low = heightAt(x1 + 0.05)
+  const high = heightAt(x2 - 0.05)
+  const length = Math.hypot(x2 - x1, high - low)
+  return (
+    <group>
+      {Array.from({ length: posts }, (_, index) => {
+        const x = x1 + ((x2 - x1) * (index + 0.5)) / posts
+        const top = heightAt(x)
+        return (
+          <mesh key={index} position={[x, top / 2, z]} castShadow>
+            <boxGeometry args={[0.04, top, 0.04]} />
+            <meshStandardMaterial color="#8b5e34" />
+          </mesh>
+        )
+      })}
+      <mesh position={[(x1 + x2) / 2, (low + high) / 2, z]} rotation={[0, 0, Math.atan2(high - low, x2 - x1)]} castShadow>
+        <boxGeometry args={[length, 0.06, 0.07]} />
+        <meshStandardMaterial color="#a0703f" />
+      </mesh>
+    </group>
+  )
+}
+
 function Stairs({ floor, shown, labels, onClick }: { floor: Floor; shown: boolean; labels: boolean; onClick: () => void }) {
   const box =
     floor === 0
       ? { x: STAIRS_BOX.x1, y: STAIRS_BOX.y1, w: STAIRS_BOX.x2 - STAIRS_BOX.x1, h: STAIRS_BOX.y2 - STAIRS_BOX.y1 }
-      : { x: 336, y: 286, w: 100, h: 38 }
+      : { x: 316, y: 286, w: 80, h: 38 }
   const steps = floor === 0 ? STAIR_STEPS : Math.round(box.w / 14)
   const stepWidth = box.w / steps / UNITS_PER_METRE
   const [startX, startZ] = toWorld({ x: box.x, y: box.y }, floor)
@@ -964,6 +1015,7 @@ function Stairs({ floor, shown, labels, onClick }: { floor: Floor; shown: boolea
           </mesh>
         )
       })}
+      {floor === 0 && <Railing />}
       <Label
         position={[startX + (floor === 0 ? box.w * 0.15 : box.w * 0.5) / UNITS_PER_METRE, 0.4, startZ + depth + 0.15]}
       >
